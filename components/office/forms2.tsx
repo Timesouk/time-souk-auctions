@@ -4,12 +4,12 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Msg, useAction } from "@/components/admin/ui";
 import {
-  addIntakeLines, addToAuction, createCardLink, markSellerPaid, newIntake, recordSettlement, saveAuctionOffice, saveIntakeItem, savePastedLink, saveSeller,
+  addIntakeLines, addToAuction, createCardLink, setCardScope, markSellerPaid, newIntake, recordSettlement, saveAuctionOffice, saveIntakeItem, savePastedLink, saveSeller,
   type IntakeLine, type SellerInput, type SettlementInput
 } from "@/app/(admin)/admin/office/actions2";
 import { BOX_PAPERS, CONDITIONS, type MessageOverrides, type OfficeSettings } from "@/lib/office/types";
 import { Wording, cardLinkMessage, type Code } from "@/lib/office/messages";
-import { poolAt, settleCash, type SettleLot } from "@/lib/office/engine";
+import { cardRate, poolAt, settleCash, type SettleLot } from "@/lib/office/engine";
 import { WaButton } from "./Wa";
 
 const today = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
@@ -435,27 +435,36 @@ function EditIntake({ row, close }: { row: IntakeRow; close: () => void }) {
 
 // ───────────────────────────── card links ─────────────────────────────
 
-/** SEND CARD LINK: makes a Ziina link for the exact amount, then opens WhatsApp with it typed in. */
+/** SEND CARD LINK: makes a Ziina link for the exact amount, then opens WhatsApp with it typed in.
+ *  `intl`: the international card fee applies (from the invoice, or the buyer's country). `choose`: show UAE / International to change it for this link. */
 export function CardLinkButton({
-  kind, invoiceNo, lotIds, customerId, amount, ask, phone, name, code, lots, watch, nLots, due, settings, overrides, label = "Card link", className = "btn"
+  kind, invoiceNo, lotIds, customerId, amount, ask, phone, name, code, lots, watch, nLots, due, settings, overrides, label = "Card link", className = "btn", intl = false, choose = false
 }: {
   kind: "Invoice" | "Lot" | "Deposit"; invoiceNo?: string; lotIds?: string[]; customerId?: string; amount?: number; ask?: boolean; phone: string; name: string; code: Code;
   lots: string; watch: string; nLots: number; due: number | null; settings: OfficeSettings; overrides: MessageOverrides; label?: string; className?: string;
+  intl?: boolean; choose?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [amt, setAmt] = useState(amount ? String(amount) : "");
+  const [abroad, setAbroad] = useState(intl);
   const { pending, msg, run } = useAction();
-  const rate = (settings.card_fee_pct || 0) / 100;
+  const rate = cardRate(settings, abroad);
   const typed = Number(String(amt).replace(/[^\d.]/g, "")) || 0;
   const cardAmount = Math.round((kind === "Deposit" ? typed : amount || 0) * (1 + rate) * 100) / 100;
   const text = url
-    ? cardLinkMessage(new Wording(settings, overrides), { code, name, kind, invoice: invoiceNo || "", lots, watch, nLots, cardAmount, link: url, due, now: Date.now() })
+    ? cardLinkMessage(new Wording(settings, overrides), { code, name, kind, invoice: invoiceNo || "", lots, watch, nLots, cardAmount, link: url, due, now: Date.now(), rate })
     : "";
   return (
     <div className="stack" style={{ gap: 6 }}>
+      {choose ? (
+        <div className="chips" role="group" aria-label="Card fee for this link">
+          <button type="button" className="chip" aria-pressed={!abroad} onClick={() => { setAbroad(false); setUrl(""); }}>UAE card <small>{settings.card_fee_pct}%</small></button>
+          <button type="button" className="chip" aria-pressed={abroad} onClick={() => { setAbroad(true); setUrl(""); }}>International card <small>{settings.card_fee_intl_pct ?? 5}%</small></button>
+        </div>
+      ) : null}
       <div className="row">
-        {ask ? <input inputMode="decimal" placeholder="Deposit (AED)" value={amt} onChange={e => setAmt(e.target.value)} style={{ width: 130 }} aria-label="Deposit amount" /> : null}
-        <button type="button" className={className} disabled={pending || (ask && !typed)} onClick={() => run(() => createCardLink({ kind, invoice_no: invoiceNo, lot_ids: lotIds, customer_id: customerId, amount: amt }), r => r.ok && r.id && setUrl(r.id))}>
+        {ask ? <input className="input" inputMode="decimal" placeholder="Deposit (AED)" value={amt} onChange={e => setAmt(e.target.value)} style={{ width: 150 }} aria-label="Deposit amount" /> : null}
+        <button type="button" className={className} disabled={pending || (ask && !typed)} onClick={() => run(() => createCardLink({ kind, invoice_no: invoiceNo, lot_ids: lotIds, customer_id: customerId, amount: amt, scope: choose ? (abroad ? "intl" : "local") : undefined }), r => r.ok && r.id && setUrl(r.id))}>
           {pending ? "Making the link…" : `${label}${cardAmount ? ` · AED ${cardAmount.toLocaleString("en-US")}` : ""}`}
         </button>
         {url ? (
@@ -464,6 +473,34 @@ export function CardLinkButton({
         ) : null}
       </div>
       {url ? <p className="fine mono" style={{ wordBreak: "break-all" }}>{url}</p> : null}
+      <Msg r={msg} />
+    </div>
+  );
+}
+
+/** Which card fee an invoice's links use: from the buyer's country (outside the UAE = international), or chosen by hand. */
+export function CardScopeChoice({ invoiceNo, scope, country, localPct, intlPct }: { invoiceNo: string; scope: "" | "local" | "intl"; country: string; localPct: number; intlPct: number }) {
+  const { pending, msg, run } = useAction();
+  const router = useRouter();
+  const abroad = !!country && country !== "United Arab Emirates";
+  const pick = (v: "" | "local" | "intl") => {
+    if (v === scope || pending) return;
+    run(() => setCardScope(invoiceNo, v), r => r.ok && router.refresh());
+  };
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="chips" role="group" aria-label="Card fee">
+        <button type="button" className="chip" aria-pressed={scope === ""} disabled={pending} onClick={() => pick("")}>
+          From buyer&apos;s country <small>{abroad ? `${intlPct}%` : `${localPct}%`}</small>
+        </button>
+        <button type="button" className="chip" aria-pressed={scope === "local"} disabled={pending} onClick={() => pick("local")}>UAE card <small>{localPct}%</small></button>
+        <button type="button" className="chip" aria-pressed={scope === "intl"} disabled={pending} onClick={() => pick("intl")}>International card <small>{intlPct}%</small></button>
+      </div>
+      <p className="fine">
+        {scope === ""
+          ? `${abroad ? `The buyer is in ${country}` : "The buyer is in the UAE"}, so the ${abroad ? "international" : "UAE"} card fee applies. Pick UAE or International to change it for this invoice.`
+          : `Set by hand for this invoice. "From buyer's country" goes back to automatic.`}
+      </p>
       <Msg r={msg} />
     </div>
   );

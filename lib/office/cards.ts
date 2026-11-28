@@ -4,20 +4,34 @@ import { adminClient } from "../supabase/admin";
 import { SITE_URL } from "../env";
 import { ziinaCreate, ziinaGet, ziinaReady } from "../payments/ziina";
 import { signRef } from "./links";
+import { INTL_CARD_METHOD } from "./types";
 
 export type CardLinkRow = {
   id: string; kind: "Invoice" | "Lot" | "Deposit"; invoice_no: string; lot_key: string; customer_id: string | null; name: string;
   amount: number; fee: number; card_amount: number; ziina_id: string | null; url: string; status: string; ledger_id: string | null;
+  /** Made with the international card fee (0012). */
+  intl?: boolean;
 };
+
+/** The column 0012 adds isn't there yet. */
+export const NEEDS_0012 = "Run supabase/migrations/0012_card_fees.sql in the Supabase SQL Editor first (setup guide, Part 1.2).";
+export const missing0012 = (msg: string) => /card_scope|card_fee_intl_pct|\bintl\b/.test(msg) && /column|schema cache/i.test(msg);
 
 export const PAID_METHOD = "Card link (Ziina)";
 
 /** Makes the link with Ziina and records it on Card Links. */
 export async function makeCardLink(p: {
   kind: CardLinkRow["kind"]; invoiceNo: string; lotKey: string; customerId: string | null; name: string; amount: number; cardAmount: number; expiresAt: string | null; what: string;
+  /** Made with the international card fee. */
+  intl?: boolean;
 }) {
   if (!ziinaReady()) throw new Error("Ziina isn't connected: add ZIINA_API_KEY in Vercel › Settings › Environment Variables.");
   if (!(p.cardAmount >= 2)) throw new Error("The card amount is too small for a link.");
+  if (p.intl) {
+    // check the column is there before Ziina makes a link we couldn't record
+    const { error } = await adminClient().from("card_links").select("intl").limit(1);
+    if (error) throw new Error(missing0012(error.message) ? NEEDS_0012 : error.message);
+  }
   const back = p.invoiceNo ? `${SITE_URL}/en/invoice/${signRef(p.invoiceNo)}` : `${SITE_URL}/en`;
   const intent = await ziinaCreate({ amountAed: p.cardAmount, message: p.what, successUrl: `${back}?paid=1`, cancelUrl: back, failureUrl: back });
   const { data, error } = await adminClient()
@@ -25,11 +39,13 @@ export async function makeCardLink(p: {
     .insert({
       kind: p.kind, invoice_no: p.invoiceNo, lot_key: p.lotKey, customer_id: p.customerId, name: p.name, amount: p.amount,
       fee: Math.round((p.cardAmount - p.amount) * 100) / 100, card_amount: p.cardAmount, expires_at: p.expiresAt, ziina_id: intent.id,
-      url: intent.redirect_url, status: "open"
+      url: intent.redirect_url, status: "open",
+      // only sent when it's international, so UAE links keep working before 0012 is run
+      ...(p.intl ? { intl: true } : {})
     })
     .select("id, url")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(missing0012(error.message) ? `The link was made in Ziina but couldn't be saved here. ${NEEDS_0012}` : error.message);
   return data as { id: string; url: string };
 }
 
@@ -46,7 +62,7 @@ export async function settleCardLink(link: CardLinkRow): Promise<string> {
       .upsert(
         {
           import_ref: `ziina:${link.ziina_id}`, kind: link.kind === "Deposit" ? "Deposit" : "Payment", customer_id: link.customer_id,
-          invoice_no: link.kind === "Deposit" ? "" : link.invoice_no, method: PAID_METHOD, amount: link.card_amount,
+          invoice_no: link.kind === "Deposit" ? "" : link.invoice_no, method: link.intl ? INTL_CARD_METHOD : PAID_METHOD, amount: link.card_amount,
           reference: `Ziina ${link.ziina_id}`, notes: link.lot_key ? `Card link for lot ${link.lot_key}` : "Card link"
         },
         { onConflict: "import_ref" }
@@ -67,7 +83,7 @@ export async function checkOpenCardLinks(limit = 40, staleMinutes = 0) {
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
   let q = adminClient()
     .from("card_links")
-    .select("id, kind, invoice_no, lot_key, customer_id, name, amount, fee, card_amount, ziina_id, url, status, ledger_id")
+    .select("*")
     .eq("status", "open")
     .not("ziina_id", "is", null)
     .is("ledger_id", null)
@@ -91,7 +107,7 @@ export async function checkOpenCardLinks(limit = 40, staleMinutes = 0) {
 export async function settleCardLinkByZiinaId(ziinaId: string) {
   const { data } = await adminClient()
     .from("card_links")
-    .select("id, kind, invoice_no, lot_key, customer_id, name, amount, fee, card_amount, ziina_id, url, status, ledger_id")
+    .select("*")
     .eq("ziina_id", ziinaId)
     .maybeSingle();
   if (!data) return false;

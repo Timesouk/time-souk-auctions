@@ -18,7 +18,7 @@ const GROUPS: [string, Field[]][] = [
     ["fee_pct", "Seller fee % (default)", "num", "Used when there's no fee scale (above)."], ["fee_fixed", "Seller fixed fee per sold lot (AED)", "num", "Added to the %, when there's no fee scale."], ["fee_min", "Minimum seller fee (AED)", "num", "Applies to the scale too."],
     ["vat_fee_pct", "VAT on seller fee %", "num"], ["vat_sales_pct", "VAT on buyer invoices %", "num"], ["hours_to_pay", "Hours to pay", "num"],
     ["pay_clock", "Payment clock starts at (auction day)", "time"], ["uae_fee", "Standard UAE delivery (AED)", "num"], ["cod_fee", "Cash on delivery charge (AED)", "num"],
-    ["card_fee_pct", "Card payment fee %", "num"], ["cash_alert", "Cash payment alert (AED)", "num"], ["lot_target", "Lots per auction (target)", "num"],
+    ["card_fee_pct", "Card fee, UAE buyers %", "num", "Card links for buyers in the UAE."], ["card_fee_intl_pct", "Card fee, international buyers %", "num", "Card links for buyers outside the UAE (their country on the buyer's details). One invoice can be switched on its page."], ["cash_alert", "Cash payment alert (AED)", "num"], ["lot_target", "Lots per auction (target)", "num"],
     ["remind_gap_hours", "Remind again after (hours)", "num"]
   ]],
   ["Text on documents", [

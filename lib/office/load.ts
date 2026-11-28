@@ -31,7 +31,7 @@ const hm = (v: unknown) => (v ? String(v).slice(0, 5) : null);
 
 export function toSettings(row: Record<string, unknown> | null | undefined): OfficeSettings {
   const s = { ...DEFAULT_SETTINGS, ...(row || {}) } as OfficeSettings;
-  for (const k of ["fee_pct", "fee_fixed", "fee_min", "vat_fee_pct", "vat_sales_pct", "hours_to_pay", "uae_fee", "cod_fee", "card_fee_pct", "cash_alert", "remind_gap_hours", "lot_target"] as const) {
+  for (const k of ["fee_pct", "fee_fixed", "fee_min", "vat_fee_pct", "vat_sales_pct", "hours_to_pay", "uae_fee", "cod_fee", "card_fee_pct", "card_fee_intl_pct", "cash_alert", "remind_gap_hours", "lot_target"] as const) {
     (s as Record<string, unknown>)[k] = Number((s as Record<string, unknown>)[k]) || 0;
   }
   s.pay_clock = hm(s.pay_clock) || "21:00";
@@ -106,10 +106,11 @@ async function loadLive(): Promise<OfficeData> {
       return fetchAll<Seller>(db, "sellers", SELLER_COLS, "code").then(rows => rows.map(r => ({ ...r, fee_scale: undefined, _no0010: true })));
     }),
     fetchAll<IntakeItem>(db, "intake_items", "id, receipt_no, item_id, position, received_on, seller_id, brand, model, reference, serial, year, box_papers, condition, notes, reserve, start_price, fee_pct, fee_fixed, received_by, returned_on", "item_id"),
-    fetchAll<Adjustment>(db, "invoice_adjustments", "invoice_no, delivery, pays_by, delivery_fee, discount, extra, extra_label, note", "invoice_no"),
+    // every column, so the card fee choice (0012) is read when it's there and the page still works before it's run
+    fetchAll<Adjustment>(db, "invoice_adjustments", "*", "invoice_no"),
     fetchAll<LedgerEntry>(db, "ledger", "id, seq, entry_date, kind, customer_id, invoice_no, method, amount, reference, received_by, notes, created_at, paid_to_seller_id", "seq"),
     fetchAll<SentLog>(db, "sent_log", "id, sent_at, ref, name, phone, total, balance, file, kind, link", "id"),
-    fetchAll<CardLink>(db, "card_links", "id, created_at, kind, invoice_no, lot_key, customer_id, name, amount, fee, card_amount, expires_at, ziina_id, url, status, checked_at, ledger_id", "created_at"),
+    fetchAll<CardLink>(db, "card_links", "*", "created_at"),
     fetchAll<{ key: string; en: string | null; ar: string | null }>(db, "office_messages", "key, en, ar", "key")
   ]);
   // seller settlements arrive with 0009: until it's run, there simply aren't any

@@ -6,9 +6,9 @@ import {
   deleteEntry, recordEntry, saveAdjustment, saveCustomer,
   type AdjustmentInput, type CustomerInput, type EntryInput
 } from "@/app/(admin)/admin/office/actions";
-import { COUNTRIES, DIRECT, PAY_METHODS, type MessageOverrides, type OfficeSettings } from "@/lib/office/types";
+import { COUNTRIES, DIRECT, INTL_CARD_METHOD, PAY_METHODS, RECORD_METHODS, type MessageOverrides, type OfficeSettings } from "@/lib/office/types";
 import { Wording, depositMessage, paidMessage, refundMessage, type Code } from "@/lib/office/messages";
-import { r2 } from "@/lib/office/engine";
+import { cardRate, r2 } from "@/lib/office/engine";
 import { WaButton } from "./Wa";
 
 const today = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
@@ -24,8 +24,9 @@ function confirmText(c: NonNullable<Confirm>, kind: EntryInput["kind"], amount: 
   const w = new Wording(c.settings, c.overrides);
   if (kind === "Deposit") return depositMessage(w, c.code, c.name, amount);
   if (kind === "Refund") return refundMessage(w, c.code, c.name, c.invoice, amount, method);
-  const rate = (c.settings.card_fee_pct || 0) / 100;
-  const fee = (c.settings.card_fee_methods || []).some(m => m.toLowerCase() === method.toLowerCase()) ? r2((amount * rate) / (1 + rate)) : 0;
+  const intl = method === INTL_CARD_METHOD;
+  const rate = cardRate(c.settings, intl);
+  const fee = intl || (c.settings.card_fee_methods || []).some(m => m.toLowerCase() === method.toLowerCase()) ? r2((amount * rate) / (1 + rate)) : 0;
   return paidMessage(w, c.code, c.name, c.invoice, amount, r2(c.balanceBefore - amount + fee));
 }
 
@@ -48,7 +49,7 @@ export function EntryForm({
   defaultSeller?: string;
 }) {
   const direct = kind === "Payment" && !!sellers?.length;
-  const list = [...(methods || PAY_METHODS), ...(direct ? [DIRECT] : [])];
+  const list = [...(methods || RECORD_METHODS), ...(direct ? [DIRECT] : [])];
   const init = (): EntryInput => ({
     kind, customer_id: customerId || "", invoice_no: invoiceNo || "", method: method || "Bank transfer", amount: amount && amount > 0 ? String(amount) : "",
     entry_date: today(), reference: "", received_by: "", notes: "", paid_to_seller_id: defaultSeller || (sellers?.length === 1 ? sellers[0].id : "")
