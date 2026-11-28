@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { loadOffice } from "@/lib/office/load";
-import { amt } from "@/lib/office/engine";
+import { amt, r2 } from "@/lib/office/engine";
 import { invoiceMessages } from "@/lib/office/view";
-import { COD } from "@/lib/office/types";
+import { COD, INTL_CARD_METHOD } from "@/lib/office/types";
 import { DemoNote, Pill, SetupNeeded } from "@/components/office/bits";
 import { InvoiceDoc } from "@/components/office/InvoiceDoc";
 import { WaButton } from "@/components/office/Wa";
 import { AdjustmentForm, CopyButton, DeleteEntry, EntryForm, PrintButton } from "@/components/office/forms";
-import { CardLinkButton, PastedLink } from "@/components/office/forms2";
+import { CardLinkButton, CardScopeChoice, PastedLink } from "@/components/office/forms2";
 import { InvoiceDelivery } from "@/components/office/Delivery";
 import { stillOwes } from "@/lib/office/delivery";
 import { ziinaReady } from "@/lib/payments/ziina";
@@ -82,11 +82,12 @@ export default async function OfficeInvoice({ params }: { params: Promise<{ no: 
         <aside className="stack no-print" style={{ gap: 14 }}>
           {inv.balance > 0.005 && inv.paysBy !== COD && !inv.demo ? (
             <div className="panel-card">
-              <span className="k">Card payment link · AED {amt(inv.cardAmount)} incl. {s.card_fee_pct}% fee</span>
+              <span className="k">Card payment link · AED {amt(inv.cardAmount)} incl. {r2(inv.cardRate * 100)}% {inv.cardIntl ? "international" : "UAE"} card fee</span>
+              <CardScopeChoice invoiceNo={inv.no} scope={inv.cardScope} country={inv.country} localPct={s.card_fee_pct} intlPct={s.card_fee_intl_pct} />
               {openCardLink(o, inv) ? <p className="fine">A link for this amount is already open; it&apos;s included in the invoice and reminder messages.</p> : null}
               {ziinaReady() ? (
                 <CardLinkButton kind="Invoice" invoiceNo={inv.no} amount={inv.balance} phone={c.phone} name={c.full_name} code={m.code} lots={inv.lots.map(l => l.key).join(", ")}
-                  watch="" nLots={inv.lots.length} due={inv.due} settings={s} overrides={o.data.messages} label="Make a card link" className="btn" />
+                  watch="" nLots={inv.lots.length} due={inv.due} settings={s} overrides={o.data.messages} label="Make a card link" className="btn" intl={inv.cardIntl} key={inv.cardAmount} />
               ) : (
                 <>
                   <p className="fine">Ziina isn&apos;t connected to the website yet (ZIINA_API_KEY in Vercel). Make the link in the Ziina app and paste it here so it goes in the messages.</p>
@@ -97,7 +98,7 @@ export default async function OfficeInvoice({ params }: { params: Promise<{ no: 
           ) : null}
           {inv.balance > 0.005 ? (
             <div className="panel-card">
-              <EntryForm kind="Payment" title={`Record payment · balance AED ${amt(inv.balance)}`} customerId={c.id} invoiceNo={inv.no} amount={inv.balance} method={inv.paysBy} lockBuyer confirm={confirm} sellers={consignors} defaultSeller={defaultSeller} />
+              <EntryForm kind="Payment" title={`Record payment · balance AED ${amt(inv.balance)}`} customerId={c.id} invoiceNo={inv.no} amount={inv.balance} method={inv.cardIntl && inv.paysBy === "Card link (Ziina)" ? INTL_CARD_METHOD : inv.paysBy} lockBuyer confirm={confirm} sellers={consignors} defaultSeller={defaultSeller} />
             </div>
           ) : null}
           {inv.balance < -0.005 ? (

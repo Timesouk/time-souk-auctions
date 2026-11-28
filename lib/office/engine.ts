@@ -2,8 +2,8 @@
 // Pure functions (no database), so the same answers show on every page and the rules can be tested.
 import { bandFor, feeRule, type FeeBand } from "./fees";
 import {
-  COD, DIRECT, UAE,
-  type Adjustment, type CardLink, type Customer, type IntakeItem, type LedgerEntry, type OAuction, type OfficeData,
+  COD, DIRECT, INTL_CARD_METHOD, UAE,
+  type Adjustment, type CardScope, type CardLink, type Customer, type IntakeItem, type LedgerEntry, type OAuction, type OfficeData,
   type OfficeSettings, type OLot, type Seller, type SentLog
 } from "./types";
 
@@ -21,8 +21,15 @@ export const lotKey = (auctionNo: number, lotNo: number) => `${auctionNo}-${pad2
 export const invoiceNo = (auctionNo: number, customerCode: string) => `TS${pad3(auctionNo)}-${customerCode}`;
 export const normHandle = (h: string | null | undefined) => String(h || "").replace(/^@+/, "").replace(/[^A-Za-z0-9._]/g, "").toLowerCase();
 
-/** The card fee as a fraction (3% → 0.03). */
-export const cardRate = (s: OfficeSettings) => n0(s.card_fee_pct) / 100;
+/** The card fee as a fraction (3% → 0.03): UAE cards, or international ones. */
+export const cardRate = (s: OfficeSettings, intl = false) => n0(intl ? s.card_fee_intl_pct ?? 5 : s.card_fee_pct) / 100;
+
+/** A buyer outside the UAE pays the international card fee (no country = UAE). */
+export const intlCountry = (country: string | null | undefined) => !!country && country !== UAE;
+
+/** Whether a card link uses the international fee: chosen by hand ("local" / "intl"), or from the buyer's country. */
+export const cardIntl = (scope: CardScope | string | null | undefined, country: string | null | undefined) =>
+  scope === "intl" ? true : scope === "local" ? false : intlCountry(country);
 
 /** When an auction's payment clock runs out (ms): auction day at the clock time + hours to pay. */
 export function auctionDue(a: OAuction | undefined, s: OfficeSettings): number | null {
@@ -244,6 +251,12 @@ export type InvoiceView = {
   reminders: number;
   /** What a card link for the balance would be, card fee included. */
   cardAmount: number;
+  /** Card links for this invoice use the international fee. */
+  cardIntl: boolean;
+  /** Chosen by hand on the invoice: "local" / "intl"; "" = from the buyer's country. */
+  cardScope: CardScope;
+  /** The card fee for this invoice's links, as a fraction. */
+  cardRate: number;
   lang: "both" | "en" | "ar";
   tray: number | null;
   note: string;
@@ -362,6 +375,7 @@ export function compute(data: OfficeData): Office {
   const customers = new Map(data.customers.map(c => [c.id, c]));
   const byCode = new Map(data.customers.map(c => [c.code.toUpperCase(), c]));
   const rate = cardRate(s);
+  const rateIntl = cardRate(s, true);
   const feeMethods = new Set((s.card_fee_methods || []).map(m => m.toLowerCase()));
   const demoNos = new Set(data.auctions.filter(a => a.demo).map(a => a.number));
   const demoInvoice = (no: string) => demoNos.size > 0 && demoNos.has(Number(/^TS(\d+)-/i.exec(no || "")?.[1]));
@@ -374,14 +388,18 @@ export function compute(data: OfficeData): Office {
   // Invoice keys that ever existed (lots later withdrawn or returned included), for cancelled orders.
   const everInvoiced = new Set(lots.map(l => l.invoiceKey).filter(Boolean) as string[]);
 
-  // Payments: signed amounts and the card fee inside card payments.
+  // Payments: signed amounts and the card fee inside card payments (international card links at their own rate).
+  const feeInside = (amount: number, method: string) => {
+    const r = method.toLowerCase() === INTL_CARD_METHOD.toLowerCase() ? rateIntl : feeMethods.has(method.toLowerCase()) ? rate : 0;
+    return r ? r2((amount * r) / (1 + r)) : 0;
+  };
   const ledgerBase = data.ledger
     .slice()
     .sort((a, b) => a.seq - b.seq)
     .map(e => ({
       ...e,
       signed: e.kind === "Refund" ? -n0(e.amount) : n0(e.amount),
-      cardFee: e.kind !== "Refund" && feeMethods.has(String(e.method || "").toLowerCase()) ? r2((n0(e.amount) * rate) / (1 + rate)) : 0
+      cardFee: e.kind === "Refund" ? 0 : feeInside(n0(e.amount), String(e.method || ""))
     }));
 
   // Group sold lots into one invoice per buyer per auction, in the order buyers first won.
@@ -409,7 +427,7 @@ export function compute(data: OfficeData): Office {
     else if (e.kind === "Refund" && !e.invoice_no) pool.set(e.customer_id, (pool.get(e.customer_id) || 0) + e.signed);
   }
 
-  type Draft = Omit<InvoiceView, "depositApplied" | "paid" | "balance" | "status" | "hoursOverdue" | "nextStep" | "cardAmount"> & { toCover: number };
+  type Draft = Omit<InvoiceView, "depositApplied" | "paid" | "balance" | "status" | "hoursOverdue" | "nextStep" | "cardAmount" | "cardRate"> & { toCover: number };
   const drafts: Draft[] = [];
   for (const [no, ls] of groups) {
     const first = ls[0];
@@ -439,6 +457,7 @@ export function compute(data: OfficeData): Office {
           : done > 0 ? "Part delivered"
             : delivered("Packed") > 0 ? "Packed" : "Not sent";
     const trays = ls.map(l => n0(l.tray)).filter(t => t > 0);
+    const cardScope: CardScope = adj?.card_scope === "local" || adj?.card_scope === "intl" ? adj.card_scope : "";
     drafts.push({
       no, auction: first.auction, auctionNo: first.auctionNo, customer, lots: ls, hammer, delivery, paysBy, country,
       deliveryFee, feeMissing: deliveryFee === null, cod, extra, extraLabel: adj?.extra_label || "", discount, vat, cardFee, total, paidDirect,
@@ -449,7 +468,8 @@ export function compute(data: OfficeData): Office {
       tray: trays.length ? Math.max(...trays) : null,
       note: adj?.note || "", adjustment: adj,
       paidToSeller: r2(pays.filter(e => e.method === DIRECT).reduce((t, e) => t + e.signed, 0)),
-      demo: !!first.auction?.demo
+      demo: !!first.auction?.demo,
+      cardScope, cardIntl: cardIntl(cardScope, customer.country)
     });
   }
 
@@ -473,7 +493,8 @@ export function compute(data: OfficeData): Office {
     else nextStep = "Wait for payment";
     const { toCover: _drop, ...rest } = d;
     void _drop;
-    return { ...rest, depositApplied, paid, balance, status, hoursOverdue, nextStep, cardAmount: balance <= 0 ? 0 : r2(balance * (1 + rate)) };
+    const cr = d.cardIntl ? rateIntl : rate;
+    return { ...rest, depositApplied, paid, balance, status, hoursOverdue, nextStep, cardRate: cr, cardAmount: balance <= 0 ? 0 : r2(balance * (1 + cr)) };
   });
   const invoicesByNo = new Map(invoices.map(i => [i.no, i]));
 

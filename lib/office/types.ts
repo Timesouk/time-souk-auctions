@@ -35,6 +35,8 @@ export type OfficeSettings = {
   uae_fee: number;
   cod_fee: number;
   card_fee_pct: number;
+  /** Card fee for international buyers' links (0012); UAE buyers pay card_fee_pct. */
+  card_fee_intl_pct: number;
   /** Payment methods that carry the card fee (the full amount received includes it). */
   card_fee_methods: string[];
   cash_alert: number;
@@ -57,7 +59,7 @@ export type OfficeSettings = {
 };
 
 export const DEFAULT_ACCT_METHODS: Record<string, string> = {
-  "Bank transfer": "1020", Cash: "1010", "Card link (Ziina)": "1030", "Card (website)": "1030", Tabby: "1040", Tamara: "1050", "Cash on delivery": "1060", Other: "1900"
+  "Bank transfer": "1020", Cash: "1010", "Card link (Ziina)": "1030", "Card link (Ziina, international)": "1030", "Card (website)": "1030", Tabby: "1040", Tamara: "1050", "Cash on delivery": "1060", Other: "1900"
 };
 
 /** The defaults, as in the database (0006). */
@@ -66,7 +68,7 @@ export const DEFAULT_SETTINGS: OfficeSettings = {
   phone: "+971 50 696 9080", email: "", instagram: "@thetimesouk", website: "timesoukauctions.com", trn: "",
   brand_name: "DXB Watch × The Time Souk", bank_name: "", bank_account: "", bank_iban: "", bank_swift: "",
   fee_pct: 7.5, fee_fixed: 0, fee_min: 0, fee_scale: [], fee_scale_from: null, vat_fee_pct: 0, vat_sales_pct: 0, hours_to_pay: 48, pay_clock: "21:00",
-  uae_fee: 30, cod_fee: 10, card_fee_pct: 3, card_fee_methods: ["Card link (Ziina)"], cash_alert: 55000, remind_gap_hours: 12,
+  uae_fee: 30, cod_fee: 10, card_fee_pct: 3, card_fee_intl_pct: 5, card_fee_methods: ["Card link (Ziina)"], cash_alert: 55000, remind_gap_hours: 12,
   lot_target: 100, wa_lang: "both", wa_mode: "app", link_mode: "ask", inv_note: "No buyer's premium: you pay the hammer price.",
   inv_terms: "", seller_terms: "", intake_terms: "", slip_note: "Your invoice follows on WhatsApp. Thank you!",
   acct_methods: { ...DEFAULT_ACCT_METHODS },
@@ -112,6 +114,12 @@ export const CONDITIONS = ["Unworn", "Excellent", "Very good", "Good", "Fair"] a
 export const PAY_METHODS = ["Bank transfer", "Cash", "Card link (Ziina)", "Tabby", "Tamara", "Cash on delivery", "Other"] as const;
 /** A buyer who paid the consignor straight to their account: counts as paid on the invoice, and as money the seller has already had. */
 export const DIRECT = "Paid to seller directly";
+/** A card link made with the international fee is recorded with this method, so the fee inside it uses that rate. */
+export const INTL_CARD_METHOD = "Card link (Ziina, international)";
+/** Methods a payment can be recorded with (the international card link next to the UAE one). */
+export const RECORD_METHODS = [...PAY_METHODS.slice(0, 3), INTL_CARD_METHOD, ...PAY_METHODS.slice(3)];
+/** How a card link's fee is chosen: "" from the buyer's country, or set by hand. */
+export type CardScope = "" | "local" | "intl";
 export const COD = "Cash on delivery";
 export const UAE = "United Arab Emirates";
 export const COUNTRIES = [UAE, "Oman", "Saudi Arabia", "Bahrain", "Kuwait", "Qatar", "Other"] as const;
@@ -247,6 +255,8 @@ export type Adjustment = {
   extra: number | null;
   extra_label: string;
   note: string;
+  /** Card fee for this invoice's links (0012): "" = from the buyer's country. */
+  card_scope?: CardScope;
 };
 
 export type LedgerKind = "Deposit" | "Payment" | "Refund";
@@ -291,6 +301,8 @@ export type CardLink = {
   amount: number;
   fee: number;
   card_amount: number;
+  /** Made with the international card fee (0012). */
+  intl?: boolean;
   expires_at: string | null;
   ziina_id: string | null;
   url: string;

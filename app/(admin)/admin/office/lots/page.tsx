@@ -65,7 +65,7 @@ export default async function OfficeLots({ searchParams }: { searchParams: Promi
       values: { winner: winnerOf(l), hammer: num(l.hammer), underbidder: l.underbidder, underbid: num(l.underbid), exception: l.exception || "" },
       info: { buyer: c ? `${c.code}${c.full_name ? ` · ${c.full_name}` : ""}` : "", status: l.status, invoice: l.invoiceNo || "", tray: l.tray ? String(l.tray) : "", check: l.reserveCheck === "Below reserve" ? "Below reserve" : "" },
       slip: l.sold || l.status === "Sold – add buyer" ? `/admin/office/slips?a=${a.number}&lot=${l.key}` : undefined,
-      wa: l.sold && c ? { phone: c.phone, text: winnerMessage(w, l, due), ref: l.invoiceNo || "", name: c.full_name || c.instagram || c.code, total: l.hammer } : null
+      wa: l.sold && c ? { phone: c.phone, text: winnerMessage(w, l, due, { rate: l.invoiceNo ? o.invoicesByNo.get(l.invoiceNo)?.cardRate : undefined }), ref: l.invoiceNo || "", name: c.full_name || c.instagram || c.code, total: l.hammer } : null
     };
   });
 

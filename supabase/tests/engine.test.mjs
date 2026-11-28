@@ -227,6 +227,22 @@ test("several admins are allowed (0011); staff logins are unique", async () => {
   await expectError(db.query("update profiles set staff_login = 'ahmed' where id = $1", [Y.id]), "duplicate key value");
 });
 
+test("international card fee (0012): 5% by default, an invoice's choice is checked, links remember it, safe to run again", async () => {
+  assert.equal(Number((await one("select card_fee_intl_pct from office_settings where id = 1")).card_fee_intl_pct), 5);
+  await db.query("insert into invoice_adjustments (invoice_no, card_scope) values ('TS901-B0001', 'intl')");
+  await expectError(db.query("update invoice_adjustments set card_scope = 'abroad' where invoice_no = 'TS901-B0001'"), "new row for relation");
+  await db.query("insert into invoice_adjustments (invoice_no, delivery_fee) values ('TS901-B0001', 60) on conflict (invoice_no) do update set delivery_fee = excluded.delivery_fee");
+  assert.equal((await one("select card_scope from invoice_adjustments where invoice_no = 'TS901-B0001'")).card_scope, "intl"); // other edits leave it alone
+  const sql = readFileSync(new URL("0012_card_fees.sql", migrationsDir), "utf8").replace(/^notify pgrst.*$/m, "");
+  await db.exec(sql);
+  await db.exec(sql);
+  await db.query("insert into card_links (kind, invoice_no, amount, card_amount, intl) values ('Invoice', 'TS901-B0001', 1000, 1050, true)");
+  assert.equal((await one("select intl from card_links where invoice_no = 'TS901-B0001'")).intl, true);
+  assert.equal((await one("select card_scope from invoice_adjustments where invoice_no = 'TS901-B0001'")).card_scope, "intl");
+  await db.query("delete from card_links where invoice_no = 'TS901-B0001'");
+  await db.query("delete from invoice_adjustments where invoice_no = 'TS901-B0001'");
+});
+
 test("cash on delivery is an allowed payment method and defaults to a 10 dirham fee", async () => {
   assert.equal((await one("select cod_fee from settings where id = 1")).cod_fee, 10);
   const auc = await makeAuction();

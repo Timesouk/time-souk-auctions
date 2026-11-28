@@ -51,9 +51,10 @@ These involve approvals by other companies. Start them now and carry on with the
    Then `supabase/migrations/0009_seller_settlements.sql` (settling a consignor's account outside a payout). Run it **after** 0008.
    Then `supabase/migrations/0010_fee_scales.sql` (seller fee scales by sold price). Run it **after** 0009.
    Then `supabase/migrations/0011_several_admins.sql` (lets you give staff full admin access). Run it **after** 0010.
+   Then `supabase/migrations/0012_card_fees.sql` (a separate card fee for international buyers). Run it **after** 0011.
 4. Check **Table Editor**: you should see tables such as `auctions`, `lots`, `bids`, `invoices`, `profiles`.
 
-> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0011 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
+> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0012 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
 
 ### 1.3 Copy the API keys into Vercel later
 You'll need these three values in Part 3. Find them in **Project Settings → API Keys** (and **Project Settings → Data API** for the URL):
@@ -388,7 +389,7 @@ Bidders can bid **any amount** above the current bid (the quick buttons and max 
 | Problem | Fix |
 |---|---|
 | Site still shows sample watches | Supabase variables missing, or you didn't redeploy after adding them. |
-| Site shows an error after connecting Supabase | Check all eleven database files ran, in order: `0001` to `0011` (Part 1.2). |
+| Site shows an error after connecting Supabase | Check all twelve database files ran, in order: `0001` to `0012` (Part 1.2). |
 | Can't change the timer on a lot | Its timer is running. Sudden death: stop it, or let it end and Reopen. |
 | No email code | Check Resend → **Logs**. Check Supabase SMTP settings (Part 2.3), and that the templates contain `{{ .Token }}`. Look in spam. |
 | Email code says "invalid" | Codes expire after 10 minutes and only the newest code works. Ask for a new one. |
@@ -423,8 +424,8 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 
 ### 13.1 Once
 
-1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql` and `0011_several_admins.sql` (Part 1.2) if you haven't.
-2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery and cash on delivery charges, the card fee, the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
+1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql` and `0012_card_fees.sql` (Part 1.2) if you haven't.
+2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery and cash on delivery charges, the card fees (UAE buyers, and international buyers), the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
 3. **Import workbook** (admin): save the workbook in Excel, then choose the `.xlsm` file. The page shows what's in it and what the invoices add up to per auction: compare with the Auctions sheet in Excel, then press **Import into the back office**. Auctions not yet on the website arrive as **Instagram only** (real auctions, not shown on the website). The Ziina key on the workbook's Settings sheet is never read. You can import again later with a newer copy: records are matched and updated, not doubled.
 4. Card links: the back office uses the website's Ziina key (`ZIINA_API_KEY`, Part 5.1). Without it, paste links made in the Ziina app on each invoice's page.
 
@@ -442,7 +443,7 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 | An auction made by mistake | **Auctions & lots →** the auction | **Delete this auction** (admin), then confirm. Its lots go with it, and so do unpaid or cancelled website invoices from a live-console test run; intake watches go back in stock. Refused once it has results, payments or card links on its invoices, a paid website invoice, website bids, or is on the website. |
 | After the live | **Invoices** | **Send** each invoice on WhatsApp (with a private link to the printable invoice). Overseas buyers: type the delivery fee on the invoice's page first. |
 | Print every invoice at once | **Invoices → Print all** (or **Home → Print all invoices**) | Every invoice of the auction opens on one page, one invoice per sheet. Press **Print all**, then pick the printer, or **Save as PDF** for a single file. Pick a filter first (Unpaid, Ready to ship…) and the button prints just those. |
-| Buyer replies LINK | the invoice's page | **Make a card link**, then **Send link on WhatsApp**. Paid links are recorded on Payments by themselves. |
+| Buyer replies LINK | the invoice's page | **Make a card link**, then **Send link on WhatsApp**. Paid links are recorded on Payments by themselves. The card fee depends on the buyer's country (buyer's details): UAE buyers pay the UAE card fee (3%), buyers anywhere else the international one (5%), both set in **Back office settings**. To change it for one invoice (a UAE buyer with a foreign card, say), pick **UAE card** or **International card** above the button; **From buyer's country** goes back to automatic. The amount, the printed invoice and the WhatsApp messages follow the choice. Deposit links (**Card links**) have the same UAE / International choice. A link already sent keeps its amount: after switching, make a new one. |
 | Money arrives | the invoice's page | **Record payment** (full balance and the usual method are filled in), then **Send confirmation on WhatsApp**. Deposits: the buyer's page. |
 | Buyer paid a consignor directly | the invoice's page | **Record payment**, method **Paid to seller directly**, choose the seller who got the money: the watch's own seller, or any other consignor the buyer knows (even for our own stock). The invoice counts it as paid. That seller holds the money for us: it comes off their next payout, or, with no payout coming, they pay it back (**Sellers →** the seller → **Settle up outside a payout**). |
 | A buyer or seller added by mistake | **Buyers →** the buyer, **Sellers →** the seller | **Delete** at the bottom (admin), then confirm. Only when they have no lots, payments, intake receipts or settlements. |

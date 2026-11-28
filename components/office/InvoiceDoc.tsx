@@ -8,7 +8,7 @@ import { DocHead, dubaiStamp } from "./DocHead";
 /** `page`: one of several printed together, so each starts on a new sheet. */
 export function InvoiceDoc({ inv, s, page }: { inv: InvoiceView; s: OfficeSettings; page?: boolean }) {
   const c = inv.customer;
-  const rate = (s.card_fee_pct || 0) / 100;
+  const rate = inv.cardRate;
   const paid = inv.balance <= 0;
   return (
     <article className={page ? "doc doc-page" : "doc"}>
@@ -64,7 +64,7 @@ export function InvoiceDoc({ inv, s, page }: { inv: InvoiceView; s: OfficeSettin
                   Reference: <span className="mono">{inv.no}</span>
                 </p>
               ) : null}
-              <p><b>Card: AED {amt(inv.cardAmount)}</b> (includes the {pctText(rate)} card fee). Ask us on WhatsApp for a secure card link.</p>
+              <p><b>Card: AED {amt(inv.cardAmount)}</b> (includes the {pctText(rate)} {inv.cardIntl ? "international " : ""}card fee). Ask us on WhatsApp for a secure card link.</p>
               <p className="fine">Tabby or Tamara: ask us on WhatsApp.</p>
             </>
           ) : inv.paysBy === COD && !paid ? (

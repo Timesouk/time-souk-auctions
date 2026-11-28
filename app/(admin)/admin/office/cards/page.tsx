@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadOffice } from "@/lib/office/load";
-import { amt } from "@/lib/office/engine";
+import { amt, cardIntl } from "@/lib/office/engine";
 import { SetupNeeded } from "@/components/office/bits";
 import { RunButton } from "@/components/office/RunButton";
 import { CardLinkButton } from "@/components/office/forms2";
@@ -43,7 +43,7 @@ export default async function OfficeCards({ searchParams }: { searchParams: Prom
           <button className="btn sm">Choose</button>
         </form>
         {buyer ? (
-          <CardLinkButton kind="Deposit" customerId={buyer.id} ask phone={buyer.phone} name={buyer.full_name} code={langCode(buyer.lang || s.wa_lang)} lots="" watch="" nLots={0} due={null} settings={s} overrides={o.data.messages} label="Make deposit link" />
+          <CardLinkButton kind="Deposit" customerId={buyer.id} ask phone={buyer.phone} name={buyer.full_name} code={langCode(buyer.lang || s.wa_lang)} lots="" watch="" nLots={0} due={null} settings={s} overrides={o.data.messages} label="Make deposit link" intl={cardIntl("", buyer.country)} choose key={buyer.id} />
         ) : null}
         <p className="fine">For an invoice, use the Card link button on the invoice&apos;s page. For lots during the live, use the invoice once the winner is typed.</p>
       </section>
@@ -62,7 +62,7 @@ export default async function OfficeCards({ searchParams }: { searchParams: Prom
                     <td className="mono">{l.lot_key}</td>
                     <td>{c ? <Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link> : l.name}</td>
                     <td className="n">{amt(l.amount)}</td>
-                    <td className="n">{amt(l.fee)}</td>
+                    <td className="n">{amt(l.fee)}<small className="sub">{l.intl ? "International" : "UAE"}</small></td>
                     <td className="n"><b>{amt(l.card_amount)}</b></td>
                     <td className={l.status === "paid" ? "ok-ink" : "fine"}>{l.status}{l.ledger_id ? " · on Payments" : ""}</td>
                     <td className="nowrap fine">{l.checked_at ? dubaiStamp(Date.parse(l.checked_at)) : ""}</td>

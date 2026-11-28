@@ -2,7 +2,7 @@
 // Staff can change any wording in Back office › Settings; their versions are stored in office_messages.
 import { scaleText, type FeeBand } from "./fees";
 import { COD, UAE, type MessageOverrides, type OfficeSettings } from "./types";
-import { aed, amt, cardRate, r2, type InvoiceView, type LotView } from "./engine";
+import { aed, amt, cardIntl, cardRate, r2, type InvoiceView, type LotView } from "./engine";
 
 export type L = "EN" | "AR";
 
@@ -78,6 +78,7 @@ export const MESSAGES: [string, string, string, string][] = [
   ["method:Bank transfer", "Payment method names", "bank transfer", "تحويل بنكي"],
   ["method:Cash", "Payment method names", "cash", "نقداً"],
   ["method:Card link (Ziina)", "Payment method names", "card", "البطاقة"],
+  ["method:Card link (Ziina, international)", "Payment method names", "card", "البطاقة"],
   ["method:Tabby", "Payment method names", "Tabby", "تابي"],
   ["method:Tamara", "Payment method names", "Tamara", "تمارا"],
   ["method:Cash on delivery", "Payment method names", "cash on delivery", "الدفع عند الاستلام"],
@@ -138,6 +139,11 @@ export class Wording {
     return pctText(this.rate);
   }
 
+  /** The card fee for a buyer: international outside the UAE (or when chosen on the invoice). */
+  rateFor(intl: boolean) {
+    return cardRate(this.s, intl);
+  }
+
   country(c: string, l: L) {
     return this.t(`country:${c || UAE}`, l) || c || UAE;
   }
@@ -164,8 +170,8 @@ export class Wording {
     return `${en()}\n\n${this.t("separator", "EN")}\n\n${ar()}`;
   }
 
-  /** "1) Bank transfer … 2) Card … link … Tabby" */
-  paySection(l: L, bankAmt: number, cardAmt: number, ref: string, link: string) {
+  /** "1) Bank transfer … 2) Card … link … Tabby" (rate: the card fee in the card amount, the UAE one if not given) */
+  paySection(l: L, bankAmt: number, cardAmt: number, ref: string, link: string, rate = this.rate) {
     const s = this.s;
     let out = "";
     let n = "";
@@ -175,7 +181,7 @@ export class Wording {
       out += "\n" + fill(this.t("bank_iban", l), { iban: s.bank_iban.trim() }) + "\n" + fill(this.t("bank_ref", l), { invoice: ref }) + "\n\n";
       n = "2) ";
     }
-    return out + fill(this.t("card_head", l), { n, amount: amt(cardAmt), fee: this.feeText }) + "\n" + this.linkText(link, l) + "\n\n" + this.t("tabby", l);
+    return out + fill(this.t("card_head", l), { n, amount: amt(cardAmt), fee: pctText(rate) }) + "\n" + this.linkText(link, l) + "\n\n" + this.t("tabby", l);
   }
 
   linkText(link: string, l: L) {
@@ -258,11 +264,11 @@ export function invoiceMessage(w: Wording, inv: InvoiceView, opts: { link?: stri
       inv.paidDirect > 0 ? fill(w.t("already_paid", l), { amount: amt(inv.paidDirect) }) : "",
       balLine(l)
     ].filter(Boolean).join("\n");
-    const pay = unpaidCard ? "" : "\n\n" + (payBy(l) ? payBy(l) + "\n\n" : "") + w.paySection(l, inv.balance, inv.cardAmount, inv.no, link);
+    const pay = unpaidCard ? "" : "\n\n" + (payBy(l) ? payBy(l) + "\n\n" : "") + w.paySection(l, inv.balance, inv.cardAmount, inv.no, link, inv.cardRate);
     return greet(l) + "\n\n" + head + "\n\n" + lines + "\n\n" + totals + pay + end(l);
   };
   const summary = (l: L) => {
-    const pay = unpaidCard ? "" : "\n" + (payBy(l) ? payBy(l) + "\n" : "") + fill(w.t("pay_summary", l), { amount: amt(inv.balance), cardamount: amt(inv.cardAmount), fee: w.feeText }) + "\n" + w.linkText(link, l);
+    const pay = unpaidCard ? "" : "\n" + (payBy(l) ? payBy(l) + "\n" : "") + fill(w.t("pay_summary", l), { amount: amt(inv.balance), cardamount: amt(inv.cardAmount), fee: pctText(inv.cardRate) }) + "\n" + w.linkText(link, l);
     return greet(l) + "\n\n" + fill(w.t("inv_head", l), { invoice: inv.no }) + "\n" + balLine(l) + pay + end(l);
   };
   return w.both(code, () => full("EN"), () => (code === "AR" ? full("AR") : summary("AR")));
@@ -271,18 +277,20 @@ export function invoiceMessage(w: Wording, inv: InvoiceView, opts: { link?: stri
 const hoursToPay = (w: Wording) => String(w.s.hours_to_pay || 48);
 
 /** "Congratulations! You won Lot 2-05…", sent during the live. */
-export function winnerMessage(w: Wording, lot: LotView, due: number | null, opts: { link?: string; code?: Code } = {}) {
+export function winnerMessage(w: Wording, lot: LotView, due: number | null, opts: { link?: string; code?: Code; rate?: number } = {}) {
   const code = opts.code || langCode(lot.customer?.lang || w.s.wa_lang);
   const hammer = Number(lot.hammer) || 0;
-  const cardAmt = r2(hammer * (1 + w.rate));
+  // the buyer's country decides the card fee here; a choice made on the invoice can be passed in
+  const rate = opts.rate ?? w.rateFor(cardIntl("", lot.customer?.country));
+  const cardAmt = r2(hammer * (1 + rate));
   const inv = lot.invoiceNo || "";
   const link = opts.link || "";
   const build = (l: L, summaryOnly: boolean) => {
     let s = fill(w.t("win_title", l), { lot: lot.key, company: w.company }) + "\n" + watchOf(lot) + "\n" + fill(w.t("win_price", l), { amount: amt(hammer) });
     if (due) s += "\n\n" + fill(w.t("win_pay_by", l), { due: w.due(due, l), hours: hoursToPay(w) });
     s += summaryOnly
-      ? "\n" + fill(w.t("pay_summary", l), { amount: amt(hammer), cardamount: amt(cardAmt), fee: w.feeText }) + "\n" + w.linkText(link, l)
-      : "\n\n" + w.paySection(l, hammer, cardAmt, inv, link);
+      ? "\n" + fill(w.t("pay_summary", l), { amount: amt(hammer), cardamount: amt(cardAmt), fee: pctText(rate) }) + "\n" + w.linkText(link, l)
+      : "\n\n" + w.paySection(l, hammer, cardAmt, inv, link, rate);
     return s + "\n\n" + fill(w.t("win_end", l), { invoice: inv });
   };
   return w.both(code, () => build("EN", false), () => build("AR", code !== "AR"));
@@ -291,7 +299,7 @@ export function winnerMessage(w: Wording, lot: LotView, due: number | null, opts
 /** The card payment link message (SEND CARD LINK). */
 export function cardLinkMessage(
   w: Wording,
-  p: { code: Code; name: string; kind: "Invoice" | "Lot" | "Deposit"; invoice: string; lots: string; watch: string; nLots: number; cardAmount: number; link: string; due: number | null; now: number }
+  p: { code: Code; name: string; kind: "Invoice" | "Lot" | "Deposit"; invoice: string; lots: string; watch: string; nLots: number; cardAmount: number; link: string; due: number | null; now: number; rate?: number }
 ) {
   const build = (l: L) => {
     const what =
@@ -299,7 +307,7 @@ export function cardLinkMessage(
         : p.kind === "Deposit" ? w.t("link_deposit", l)
           : p.nLots === 1 ? fill(w.t("link_lot", l), { lot: p.lots, watch: p.watch }).replace(" ()", "")
             : fill(w.t("link_lots", l), { lots: p.lots });
-    let s = fill(w.hello(w.t("link_title", l), p.name), { what, company: w.company }) + "\n\n" + fill(w.t("link_amount", l), { cardamount: amt(p.cardAmount), fee: w.feeText }) + "\n" + p.link + "\n\n";
+    let s = fill(w.hello(w.t("link_title", l), p.name), { what, company: w.company }) + "\n\n" + fill(w.t("link_amount", l), { cardamount: amt(p.cardAmount), fee: pctText(p.rate ?? w.rate) }) + "\n" + p.link + "\n\n";
     s += p.due && p.due > p.now ? fill(w.t("link_end", l), { due: w.due(p.due, l) }) : w.t("link_thanks", l);
     return s;
   };
@@ -315,8 +323,8 @@ export function reminderMessage(w: Wording, inv: InvoiceView, now: number, opts:
     let s = fill(w.hello(w.t("rem_title", l), inv.customer.full_name), { company: w.company }) + "\n\n" + fill(w.t("rem_balance", l), { invoice: inv.no, amount: amt(inv.balance), lots });
     if (inv.due) s += "\n" + fill(w.t(now > inv.due ? "rem_overdue" : "rem_due", l), { due: w.due(inv.due, l) });
     s += summaryOnly
-      ? "\n\n" + fill(w.t("pay_summary", l), { amount: amt(inv.balance), cardamount: amt(inv.cardAmount), fee: w.feeText }) + "\n" + w.linkText(link, l)
-      : "\n\n" + w.paySection(l, inv.balance, inv.cardAmount, inv.no, link);
+      ? "\n\n" + fill(w.t("pay_summary", l), { amount: amt(inv.balance), cardamount: amt(inv.cardAmount), fee: pctText(inv.cardRate) }) + "\n" + w.linkText(link, l)
+      : "\n\n" + w.paySection(l, inv.balance, inv.cardAmount, inv.no, link, inv.cardRate);
     return s + "\n\n" + w.t("rem_end", l);
   };
   return w.both(code, () => build("EN", false), () => build("AR", code !== "AR"));

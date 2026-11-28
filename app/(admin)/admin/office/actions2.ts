@@ -5,9 +5,9 @@ import { adminClient } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff, type Staff } from "@/lib/staff";
 import { IS_PREVIEW } from "@/lib/env";
 import { normIg, toE164 } from "@/lib/format";
-import { compute, invoiceNo, nextItemId, nextReceiptNo, r2, settleCash, type LotView } from "@/lib/office/engine";
+import { cardIntl, cardRate, compute, invoiceNo, nextItemId, nextReceiptNo, r2, settleCash, type LotView } from "@/lib/office/engine";
 import { fetchAll, loadOfficeData } from "@/lib/office/load";
-import { checkOpenCardLinks, makeCardLink } from "@/lib/office/cards";
+import { NEEDS_0012, checkOpenCardLinks, makeCardLink, missing0012 } from "@/lib/office/cards";
 import { MESSAGE_KEYS } from "@/lib/office/messages";
 import { BOX_PAPERS, CONDITIONS, DEFAULT_SETTINGS, type IntakeItem } from "@/lib/office/types";
 import type { Result } from "../actions";
@@ -471,11 +471,17 @@ export async function addToAuction(input: { itemIds: string[]; auctionId: string
 const NO_DEMO_CARDS = "Card links are switched off for the demo auction and demo buyers: they would be real Ziina payment links.";
 
 /** A Ziina card link for an invoice's balance, some lots, or a deposit. Its URL comes back in `id`. */
-export async function createCardLink(input: { kind: "Invoice" | "Lot" | "Deposit"; invoice_no?: string; lot_ids?: string[]; customer_id?: string; amount?: string }) {
+export async function createCardLink(input: {
+  kind: "Invoice" | "Lot" | "Deposit"; invoice_no?: string; lot_ids?: string[]; customer_id?: string; amount?: string;
+  /** Lots and deposits: "local" / "intl" chosen by hand; "" or missing = from the buyer's country. Invoices use the invoice's choice. */
+  scope?: string;
+}) {
   return guard(async () => {
     const o = compute(await loadOfficeData());
     const s = o.data.settings;
-    const rate = (s.card_fee_pct || 0) / 100;
+    const scope = input.scope === "local" || input.scope === "intl" ? input.scope : "";
+    // "International card link for AED 1,050 made (5% fee)."
+    const made = (intl: boolean, card: number) => `${intl ? "International" : "UAE"} card link for AED ${card.toLocaleString("en-US")} made (${r2(cardRate(s, intl) * 100)}% fee).`;
     if (input.kind === "Invoice") {
       const inv = o.invoicesByNo.get(str(input.invoice_no, 40).toUpperCase());
       if (!inv) return bad("Unknown invoice.");
@@ -483,10 +489,11 @@ export async function createCardLink(input: { kind: "Invoice" | "Lot" | "Deposit
       if (inv.balance <= 0) return bad("This invoice is paid.");
       const link = await makeCardLink({
         kind: "Invoice", invoiceNo: inv.no, lotKey: inv.lots.map(l => l.key).join(", "), customerId: inv.customer.id, name: inv.customer.full_name || inv.customer.code,
-        amount: inv.balance, cardAmount: inv.cardAmount, expiresAt: inv.due && inv.due > Date.now() ? new Date(inv.due).toISOString() : null, what: `Invoice ${inv.no}`
+        amount: inv.balance, cardAmount: inv.cardAmount, expiresAt: inv.due && inv.due > Date.now() ? new Date(inv.due).toISOString() : null, what: `Invoice ${inv.no}`,
+        intl: inv.cardIntl
       });
       refresh();
-      return ok(`Card link for AED ${inv.cardAmount.toLocaleString("en-US")} made.`, link.url);
+      return ok(made(inv.cardIntl, inv.cardAmount), link.url);
     }
     if (input.kind === "Lot") {
       const lots = o.lots.filter(l => (input.lot_ids || []).includes(l.id) && l.sold && l.customer);
@@ -494,24 +501,44 @@ export async function createCardLink(input: { kind: "Invoice" | "Lot" | "Deposit
       if (new Set(lots.map(l => l.customer!.id)).size > 1) return bad("Those lots have different buyers.");
       if (lots.some(l => l.demo || l.customer?.demo)) return bad(NO_DEMO_CARDS);
       const amt = r2(lots.reduce((t, l) => t + (l.hammer || 0), 0));
-      const card = r2(amt * (1 + rate));
       const c = lots[0].customer!;
+      const inv = lots[0].invoiceNo ? o.invoicesByNo.get(lots[0].invoiceNo) : undefined;
+      const intl = cardIntl(scope || inv?.cardScope, c.country);
+      const card = r2(amt * (1 + cardRate(s, intl)));
       const link = await makeCardLink({
         kind: "Lot", invoiceNo: lots[0].invoiceNo || invoiceNo(lots[0].auctionNo, c.code), lotKey: lots.map(l => l.key).join(", "), customerId: c.id, name: c.full_name || c.code,
-        amount: amt, cardAmount: card, expiresAt: null, what: `Lot${lots.length > 1 ? "s" : ""} ${lots.map(l => l.key).join(", ")}`
+        amount: amt, cardAmount: card, expiresAt: null, what: `Lot${lots.length > 1 ? "s" : ""} ${lots.map(l => l.key).join(", ")}`, intl
       });
       refresh();
-      return ok(`Card link for AED ${card.toLocaleString("en-US")} made.`, link.url);
+      return ok(made(intl, card), link.url);
     }
     const c = o.data.customers.find(x => x.id === input.customer_id);
     const amt = amount(input.amount);
     if (!c) return bad("Choose the buyer.");
     if (c.demo) return bad(NO_DEMO_CARDS);
     if (!amt || amt <= 0) return bad("Type the deposit amount.");
-    const card = r2(amt * (1 + rate));
-    const link = await makeCardLink({ kind: "Deposit", invoiceNo: "", lotKey: "", customerId: c.id, name: c.full_name || c.code, amount: amt, cardAmount: card, expiresAt: null, what: `Deposit, buyer ${c.code}` });
+    const intl = cardIntl(scope, c.country);
+    const card = r2(amt * (1 + cardRate(s, intl)));
+    const link = await makeCardLink({ kind: "Deposit", invoiceNo: "", lotKey: "", customerId: c.id, name: c.full_name || c.code, amount: amt, cardAmount: card, expiresAt: null, what: `Deposit, buyer ${c.code}`, intl });
     refresh();
-    return ok(`Card link for AED ${card.toLocaleString("en-US")} made.`, link.url);
+    return ok(made(intl, card), link.url);
+  });
+}
+
+/** An invoice's card fee: "" = from the buyer's country, "local" = UAE card fee, "intl" = international card fee. */
+export async function setCardScope(invoiceNo: string, scope: string) {
+  return guard(async () => {
+    const no = str(invoiceNo, 40).toUpperCase();
+    const v = scope === "local" || scope === "intl" ? scope : "";
+    const o = compute(await loadOfficeData());
+    const inv = o.invoicesByNo.get(no);
+    if (!inv) return bad("Unknown invoice.");
+    const { error } = await adminClient().from("invoice_adjustments").upsert({ invoice_no: no, card_scope: v, updated_at: new Date().toISOString() }, { onConflict: "invoice_no" });
+    if (error) return bad(missing0012(error.message) ? NEEDS_0012 : error.message);
+    refresh();
+    const intl = cardIntl(v, inv.customer.country);
+    const pct = r2(cardRate(o.data.settings, intl) * 100);
+    return ok(v ? `Card links for ${no} now use the ${intl ? "international" : "UAE"} card fee (${pct}%).` : `Card links for ${no} follow the buyer's country again: ${intl ? "international" : "UAE"} card fee (${pct}%).`);
   });
 }
 
@@ -527,9 +554,10 @@ export async function savePastedLink(input: { invoice_no: string; url: string; c
     const card = amount(input.card_amount) || inv.cardAmount;
     const { error } = await adminClient().from("card_links").insert({
       kind: "Invoice", invoice_no: inv.no, lot_key: inv.lots.map(l => l.key).join(", "), customer_id: inv.customer.id, name: inv.customer.full_name || inv.customer.code,
-      amount: inv.balance, fee: r2(card - inv.balance), card_amount: card, url, status: "pasted (check payment yourself)"
+      amount: inv.balance, fee: r2(card - inv.balance), card_amount: card, url, status: "pasted (check payment yourself)",
+      ...(inv.cardIntl ? { intl: true } : {})
     });
-    if (error) return bad(error.message);
+    if (error) return bad(missing0012(error.message) ? NEEDS_0012 : error.message);
     refresh();
     return ok("Link saved. Record the payment on Payments once it's paid.", url);
   });
@@ -569,7 +597,7 @@ export async function markSlipsPrinted(lotIds: string[]) {
 // ───────────────────────────── settings and wording (admin) ─────────────────────────────
 
 const TEXT_KEYS = ["trading_name", "legal_name", "licence", "address", "phone", "email", "instagram", "website", "trn", "brand_name", "bank_name", "bank_account", "bank_iban", "bank_swift", "inv_note", "inv_terms", "seller_terms", "intake_terms", "slip_note"] as const;
-const NUM_KEYS = ["fee_pct", "fee_fixed", "fee_min", "vat_fee_pct", "vat_sales_pct", "hours_to_pay", "uae_fee", "cod_fee", "card_fee_pct", "cash_alert", "remind_gap_hours", "lot_target"] as const;
+const NUM_KEYS = ["fee_pct", "fee_fixed", "fee_min", "vat_fee_pct", "vat_sales_pct", "hours_to_pay", "uae_fee", "cod_fee", "card_fee_pct", "card_fee_intl_pct", "cash_alert", "remind_gap_hours", "lot_target"] as const;
 
 export async function saveOfficeSettings(input: Record<string, string | string[]>) {
   return guard(async () => {
@@ -593,7 +621,7 @@ export async function saveOfficeSettings(input: Record<string, string | string[]
       row.card_fee_methods = list;
     }
     const { error } = await adminClient().from("office_settings").update(row).eq("id", 1);
-    if (error) return bad(error.message);
+    if (error) return bad(missing0012(error.message) ? `The international card fee needs one more step. ${NEEDS_0012}` : error.message);
     refresh();
     return ok("Settings saved. Invoices and messages use them now.");
   }, true);
