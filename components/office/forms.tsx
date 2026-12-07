@@ -158,7 +158,7 @@ export function AdjustmentForm({ value }: { value: AdjustmentInput }) {
         <label className="field">Pays by
           <select {...f("pays_by")}><option value="">Buyer&apos;s usual</option>{PAY_METHODS.map(m => <option key={m}>{m}</option>)}</select>
         </label>
-        <label className="field">Delivery fee (AED)<input inputMode="decimal" placeholder="UAE: standard" {...f("delivery_fee")} /></label>
+        <label className="field">Delivery fee (AED)<input inputMode="decimal" placeholder="Empty = standard fee" {...f("delivery_fee")} /></label>
         <label className="field">Discount (AED)<input inputMode="decimal" {...f("discount")} /></label>
         <label className="field">Extra charge (AED)<input inputMode="decimal" {...f("extra")} /></label>
         <label className="field">Extra charge label<input placeholder="Other charges" {...f("extra_label")} /></label>

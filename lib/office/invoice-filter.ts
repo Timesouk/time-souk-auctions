@@ -1,6 +1,6 @@
 // The filters on the Invoices page (All, Unpaid, Overdue…), shared with "Print all invoices" so both list the same invoices.
 import type { InvoiceView } from "./engine";
-import { COD } from "./types";
+import { COD, UAE } from "./types";
 
 export const INVOICE_SHOWS: [string, string][] = [
   ["", "All"],
@@ -25,6 +25,21 @@ export function showInvoice(show: string, i: InvoiceView): boolean {
     case "refund": return i.balance < -0.005;
     default: return true;
   }
+}
+
+/** Where the buyer is: anywhere, in the UAE, or abroad (their country on the buyer's details). */
+export const INVOICE_WHERE: [string, string][] = [
+  ["", "Anywhere"],
+  ["uae", "UAE"],
+  ["intl", "International"]
+];
+
+export const invoiceWhere = (v: string | undefined) => (v === "uae" || v === "intl" ? v : "");
+
+export function whereInvoice(where: string, i: InvoiceView): boolean {
+  if (where === "uae") return i.country === UAE;
+  if (where === "intl") return i.country !== UAE;
+  return true;
 }
 
 /** Invoices in print order: by invoice number (TS001-B0002 before TS001-B0010). */

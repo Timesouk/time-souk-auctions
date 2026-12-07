@@ -609,6 +609,18 @@ export async function saveOfficeSettings(input: Record<string, string | string[]
       if (v == null || v < 0) return bad(`${k.replace(/_/g, " ")}: type a number (0 or more).`);
       row[k] = ["hours_to_pay", "remind_gap_hours", "lot_target"].includes(k) ? Math.round(v) : v;
     }
+    if ("intl_fee" in input) {
+      // empty = staff type the international delivery fee on each invoice
+      const raw = String(input.intl_fee ?? "").trim();
+      const v = raw === "" ? null : amount(raw);
+      if (raw !== "" && (v == null || v < 0)) return bad("Standard international delivery: type an amount (0 or more), or leave it empty.");
+      row.intl_fee = v;
+    }
+    if ("intl_fee_from" in input) {
+      const d = String(input.intl_fee_from ?? "").trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return bad("International delivery from: pick a date, or leave it empty.");
+      row.intl_fee_from = d || null;
+    }
     if ("pay_clock" in input) {
       if (!/^\d{2}:\d{2}$/.test(String(input.pay_clock))) return bad("Payment clock: pick a time.");
       row.pay_clock = input.pay_clock;
@@ -621,7 +633,10 @@ export async function saveOfficeSettings(input: Record<string, string | string[]
       row.card_fee_methods = list;
     }
     const { error } = await adminClient().from("office_settings").update(row).eq("id", 1);
-    if (error) return bad(missing0012(error.message) ? `The international card fee needs one more step. ${NEEDS_0012}` : error.message);
+    if (error) {
+      if (/intl_fee/.test(error.message)) return bad("The international delivery fee needs one more step. Run supabase/migrations/0013_intl_delivery.sql in the Supabase SQL Editor first (setup guide, Part 1.2).");
+      return bad(missing0012(error.message) ? `The international card fee needs one more step. ${NEEDS_0012}` : error.message);
+    }
     refresh();
     return ok("Settings saved. Invoices and messages use them now.");
   }, true);

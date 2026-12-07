@@ -437,7 +437,10 @@ export function compute(data: OfficeData): Office {
     const delivery = (adj?.delivery || customer.delivery || "Courier") as "Courier" | "Pickup";
     const paysBy = adj?.pays_by || customer.usual_pay || "Bank transfer";
     const hammer = r2(ls.reduce((t, l) => t + n0(l.hammer), 0));
-    const std = country === UAE ? n0(s.uae_fee) : null;
+    // outside the UAE: the standard international fee, for auctions from the day it applies; else typed on the invoice
+    const day = first.auction?.sale_date || "";
+    const intlStd = s.intl_fee != null && (!s.intl_fee_from || !day || day >= s.intl_fee_from) ? n0(s.intl_fee) : null;
+    const std = country === UAE ? n0(s.uae_fee) : intlStd;
     const deliveryFee = delivery === "Pickup" ? 0 : adj && adj.delivery_fee != null ? n0(adj.delivery_fee) : std;
     const cod = paysBy === COD && country === UAE && delivery !== "Pickup" ? n0(s.cod_fee) : 0;
     const extra = n0(adj?.extra);
