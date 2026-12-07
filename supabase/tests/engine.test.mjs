@@ -243,6 +243,19 @@ test("international card fee (0012): 5% by default, an invoice's choice is check
   await db.query("delete from invoice_adjustments where invoice_no = 'TS901-B0001'");
 });
 
+test("international delivery (0013): AED 150 from the day it's run, can be emptied, never negative, safe to run again", async () => {
+  const row = await one("select intl_fee, intl_fee_from = current_date as today from office_settings where id = 1");
+  assert.equal(Number(row.intl_fee), 150);
+  assert.equal(row.today, true);
+  await db.query("update office_settings set intl_fee = null where id = 1");
+  await expectError(db.query("update office_settings set intl_fee = -5 where id = 1"), "new row for relation");
+  const sql = readFileSync(new URL("0013_intl_delivery.sql", migrationsDir), "utf8").replace(/^notify pgrst.*$/m, "");
+  await db.exec(sql);
+  await db.exec(sql);
+  assert.equal((await one("select intl_fee from office_settings where id = 1")).intl_fee, null); // running it again keeps the setting
+  await db.query("update office_settings set intl_fee = 150 where id = 1");
+});
+
 test("cash on delivery is an allowed payment method and defaults to a 10 dirham fee", async () => {
   assert.equal((await one("select cod_fee from settings where id = 1")).cod_fee, 10);
   const auc = await makeAuction();

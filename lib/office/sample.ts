@@ -69,7 +69,7 @@ export function sampleOffice(now = Date.now(), extras = false): OfficeData {
   ];
   if (extras) addExtras(now, auctions, lots, customers, sellers, ledger, mk, at);
   return {
-    settings: { ...DEFAULT_SETTINGS, bank_name: "Sample Bank", bank_account: "SAMPLE ACCOUNT NAME", bank_iban: "AE00 0000 0000 0000 0000 000" },
+    settings: { ...DEFAULT_SETTINGS, intl_fee: 150, bank_name: "Sample Bank", bank_account: "SAMPLE ACCOUNT NAME", bank_iban: "AE00 0000 0000 0000 0000 000" },
     auctions, lots, customers, sellers, intake,
     adjustments: [{ invoice_no: "TS001-B0004", delivery: "", pays_by: "", delivery_fee: 60, discount: null, extra: null, extra_label: "", note: "" }],
     ledger,

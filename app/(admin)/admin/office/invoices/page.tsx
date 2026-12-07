@@ -3,8 +3,8 @@ import { loadOffice, pickAuction } from "@/lib/office/load";
 import { aed, amt, type InvoiceView } from "@/lib/office/engine";
 import { dateText } from "@/lib/office/messages";
 import { hoursSince, invoiceMessages } from "@/lib/office/view";
-import { COD } from "@/lib/office/types";
-import { INVOICE_SHOWS as SHOWS, invoiceShow, showInvoice as pick } from "@/lib/office/invoice-filter";
+import { COD, UAE } from "@/lib/office/types";
+import { INVOICE_SHOWS as SHOWS, INVOICE_WHERE as WHERES, invoiceShow, invoiceWhere, showInvoice as pick, whereInvoice } from "@/lib/office/invoice-filter";
 import { AuctionPicker, DemoNote, LotKeys, Pill, SetupNeeded } from "@/components/office/bits";
 import { WaButton } from "@/components/office/Wa";
 import { BulkDelivery, RowDelivered, Tick, TickAll, type DeliveryInv } from "@/components/office/Delivery";
@@ -12,19 +12,24 @@ import { stillOwes } from "@/lib/office/delivery";
 
 export const dynamic = "force-dynamic";
 
-export default async function OfficeInvoices({ searchParams }: { searchParams: Promise<{ a?: string; show?: string; all?: string }> }) {
+export default async function OfficeInvoices({ searchParams }: { searchParams: Promise<{ a?: string; show?: string; where?: string; all?: string }> }) {
   const sp = await searchParams;
   const o = await loadOffice().catch((e: Error) => e);
   if (o instanceof Error) return <SetupNeeded error={o.message} />;
   const all = sp.all === "1";
   const a = all ? null : pickAuction(o, sp.a);
   const show = invoiceShow(sp.show);
+  const where = invoiceWhere(sp.where);
   const s = o.data.settings;
   // "every auction" leaves out the demo (training) auction
-  const base = all ? o.invoices.filter(i => !i.demo) : o.invoices.filter(i => i.auction?.id === a?.id);
+  const every = all ? o.invoices.filter(i => !i.demo) : o.invoices.filter(i => i.auction?.id === a?.id);
+  // UAE / international narrows the list first; the status filters count within it
+  const base = every.filter(i => whereInvoice(where, i));
   const list = base.filter(i => pick(show, i));
   const gap = s.remind_gap_hours || 12;
-  const href = (k: string, everything = all) => `/admin/office/invoices?${everything ? "all=1" : `a=${a?.number ?? ""}`}${k ? `&show=${k}` : ""}`;
+  const href = (k: string, everything = all, w = where) => `/admin/office/invoices?${everything ? "all=1" : `a=${a?.number ?? ""}`}${k ? `&show=${k}` : ""}${w ? `&where=${w}` : ""}`;
+  const keep = { ...(show ? { show } : {}), ...(where ? { where } : {}) };
+  const keepQ = new URLSearchParams(keep).toString();
   const totals = list.reduce((t, i) => ({ total: t.total + i.total, paid: t.paid + i.paid, bal: t.bal + Math.max(0, i.balance) }), { total: 0, paid: 0, bal: 0 });
   const remindable = list.filter(i => i.balance > 0 && i.paysBy !== COD);
   const dinv = (i: (typeof list)[number]): DeliveryInv => ({ no: i.no, status: i.deliveryStatus, pickup: i.delivery === "Pickup", owe: stillOwes(i) });
@@ -36,21 +41,29 @@ export default async function OfficeInvoices({ searchParams }: { searchParams: P
           <p className="fine">One invoice per buyer per auction, every lot they won combined. They update as results and payments are typed.</p>
         </div>
         <div className="row">
-          {!all ? <AuctionPicker auctions={o.data.auctions} current={a} action="/admin/office/invoices" extra={show ? { show } : {}} /> : null}
+          {!all ? <AuctionPicker auctions={o.data.auctions} current={a} action="/admin/office/invoices" extra={keep} /> : null}
           {!all && a && list.length ? (
-            <Link className="btn sm" href={`/admin/office/invoices/print?a=${a.number}${show ? `&show=${show}` : ""}`}>
-              {show ? `Print these ${list.length}` : `Print all ${list.length}`}
+            <Link className="btn sm" href={`/admin/office/invoices/print?a=${a.number}${keepQ ? `&${keepQ}` : ""}`}>
+              {show || where ? `Print these ${list.length}` : `Print all ${list.length}`}
             </Link>
           ) : null}
-          <Link className="btn sm" href={all ? `/admin/office/invoices${show ? `?show=${show}` : ""}` : href(show, true)}>{all ? "One auction" : "Every auction"}</Link>
+          <Link className="btn sm" href={all ? `/admin/office/invoices${keepQ ? `?${keepQ}` : ""}` : href(show, true)}>{all ? "One auction" : "Every auction"}</Link>
         </div>
       </div>
       {!all && a?.demo ? <DemoNote /> : null}
-      <div className="chips">
-        {SHOWS.map(([k, label]) => {
-          const n = base.filter(i => pick(k, i)).length;
-          return <Link key={k} className="chip" href={href(k)} aria-pressed={k === show}>{label}<small>{n}</small></Link>;
-        })}
+      <div className="inv-filters">
+        <div className="chips" role="group" aria-label="Status">
+          {SHOWS.map(([k, label]) => {
+            const n = base.filter(i => pick(k, i)).length;
+            return <Link key={k} className="chip" href={href(k)} aria-pressed={k === show}>{label}<small>{n}</small></Link>;
+          })}
+        </div>
+        <div className="chips" role="group" aria-label="Where the buyer is">
+          {WHERES.map(([k, label]) => {
+            const n = every.filter(i => whereInvoice(k, i) && pick(show, i)).length;
+            return <Link key={k} className="chip" href={href(show, all, k)} aria-pressed={k === where}>{label}<small>{n}</small></Link>;
+          })}
+        </div>
       </div>
       <div className="stats">
         <div><span className="k">Invoices</span><b>{list.length}</b></div>
@@ -92,6 +105,7 @@ export default async function OfficeInvoices({ searchParams }: { searchParams: P
                       <Link href={`/admin/office/buyers/${i.customer.code}`}>{who}</Link>
                       {i.customer.flag !== "OK" ? <> <span className="pill warn">{i.customer.flag}</span></> : null}
                       {i.customer.instagram && i.customer.full_name ? <small className="sub">@{i.customer.instagram}</small> : null}
+                      {i.country !== UAE ? <small className="sub"><span className="src consign">{i.country}</span></small> : null}
                     </td>
                     <td className="mono"><LotKeys keys={i.lots.map(l => l.key)} /></td>
                     <td className="n">{amt(i.total)}{i.feeMissing ? <small className="sub">+ delivery</small> : null}</td>

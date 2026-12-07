@@ -35,6 +35,9 @@ export function toSettings(row: Record<string, unknown> | null | undefined): Off
     (s as Record<string, unknown>)[k] = Number((s as Record<string, unknown>)[k]) || 0;
   }
   s.pay_clock = hm(s.pay_clock) || "21:00";
+  // empty = type the international delivery fee on each invoice (and before 0013 is run)
+  s.intl_fee = s.intl_fee == null || (s.intl_fee as unknown) === "" ? null : Number(s.intl_fee) || 0;
+  s.intl_fee_from = s.intl_fee_from ? String(s.intl_fee_from).slice(0, 10) : "";
   const fs = parseScale(row?.fee_scale);
   s.fee_scale = fs.bands;
   s.fee_scale_from = fs.from;

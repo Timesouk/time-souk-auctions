@@ -5,7 +5,7 @@ import { Msg, useAction } from "@/components/admin/ui";
 import { saveMessage, saveOfficeSettings } from "@/app/(admin)/admin/office/actions2";
 import { PAY_METHODS, type MessageOverrides, type OfficeSettings } from "@/lib/office/types";
 
-type Field = [keyof OfficeSettings, string, ("text" | "num" | "area" | "time")?, string?];
+type Field = [keyof OfficeSettings, string, ("text" | "num" | "area" | "time" | "date")?, string?];
 
 const GROUPS: [string, Field[]][] = [
   ["Company (printed on every invoice, statement and receipt)", [
@@ -17,7 +17,7 @@ const GROUPS: [string, Field[]][] = [
   ["Auction rules", [
     ["fee_pct", "Seller fee % (default)", "num", "Used when there's no fee scale (above)."], ["fee_fixed", "Seller fixed fee per sold lot (AED)", "num", "Added to the %, when there's no fee scale."], ["fee_min", "Minimum seller fee (AED)", "num", "Applies to the scale too."],
     ["vat_fee_pct", "VAT on seller fee %", "num"], ["vat_sales_pct", "VAT on buyer invoices %", "num"], ["hours_to_pay", "Hours to pay", "num"],
-    ["pay_clock", "Payment clock starts at (auction day)", "time"], ["uae_fee", "Standard UAE delivery (AED)", "num"], ["cod_fee", "Cash on delivery charge (AED)", "num"],
+    ["pay_clock", "Payment clock starts at (auction day)", "time"], ["uae_fee", "Standard UAE delivery (AED)", "num"], ["intl_fee", "Standard international delivery (AED)", "num", "Added to invoices for buyers outside the UAE. A fee typed on an invoice still wins. Empty = type it on each invoice."], ["intl_fee_from", "International delivery added from (auction date)", "date", "Auctions before this date keep what they had. Empty = every auction."], ["cod_fee", "Cash on delivery charge (AED)", "num"],
     ["card_fee_pct", "Card fee, UAE buyers %", "num", "Card links for buyers in the UAE."], ["card_fee_intl_pct", "Card fee, international buyers %", "num", "Card links for buyers outside the UAE (their country on the buyer's details). One invoice can be switched on its page."], ["cash_alert", "Cash payment alert (AED)", "num"], ["lot_target", "Lots per auction (target)", "num"],
     ["remind_gap_hours", "Remind again after (hours)", "num"]
   ]],
@@ -51,7 +51,7 @@ export function OfficeSettingsForm({ value }: { value: OfficeSettings }) {
                 {kind === "area" ? (
                   <textarea value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} rows={3} />
                 ) : (
-                  <input type={kind === "time" ? "time" : "text"} inputMode={kind === "num" ? "decimal" : undefined} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />
+                  <input type={kind === "time" ? "time" : kind === "date" ? "date" : "text"} inputMode={kind === "num" ? "decimal" : undefined} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />
                 )}
                 {help ? <span className="fine">{help}</span> : null}
               </label>

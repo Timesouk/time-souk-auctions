@@ -33,6 +33,10 @@ export type OfficeSettings = {
   /** "21:00" or "21:00:00": when the payment clock starts on auction day. */
   pay_clock: string;
   uae_fee: number;
+  /** Standard delivery for buyers outside the UAE (0013); null = type it on each invoice. */
+  intl_fee: number | null;
+  /** Only auctions on or after this day get intl_fee ("" = every auction). */
+  intl_fee_from: string;
   cod_fee: number;
   card_fee_pct: number;
   /** Card fee for international buyers' links (0012); UAE buyers pay card_fee_pct. */
@@ -68,7 +72,7 @@ export const DEFAULT_SETTINGS: OfficeSettings = {
   phone: "+971 50 696 9080", email: "", instagram: "@thetimesouk", website: "timesoukauctions.com", trn: "",
   brand_name: "DXB Watch × The Time Souk", bank_name: "", bank_account: "", bank_iban: "", bank_swift: "",
   fee_pct: 7.5, fee_fixed: 0, fee_min: 0, fee_scale: [], fee_scale_from: null, vat_fee_pct: 0, vat_sales_pct: 0, hours_to_pay: 48, pay_clock: "21:00",
-  uae_fee: 30, cod_fee: 10, card_fee_pct: 3, card_fee_intl_pct: 5, card_fee_methods: ["Card link (Ziina)"], cash_alert: 55000, remind_gap_hours: 12,
+  uae_fee: 30, intl_fee: null, intl_fee_from: "", cod_fee: 10, card_fee_pct: 3, card_fee_intl_pct: 5, card_fee_methods: ["Card link (Ziina)"], cash_alert: 55000, remind_gap_hours: 12,
   lot_target: 100, wa_lang: "both", wa_mode: "app", link_mode: "ask", inv_note: "No buyer's premium: you pay the hammer price.",
   inv_terms: "", seller_terms: "", intake_terms: "", slip_note: "Your invoice follows on WhatsApp. Thank you!",
   acct_methods: { ...DEFAULT_ACCT_METHODS },
