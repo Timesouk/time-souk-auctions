@@ -1,6 +1,6 @@
 // Made-up records for preview mode (no Supabase): every name, number and handle here is fictional.
 import { DEFAULT_CHART } from "./chart";
-import { DEFAULT_SETTINGS, DIRECT, type Customer, type IntakeItem, type LedgerEntry, type OAuction, type OfficeData, type OLot, type Seller } from "./types";
+import { DEFAULT_SETTINGS, DIRECT, type Customer, type IntakeItem, type LedgerEntry, type OAuction, type OfficeData, type OLot, type PrivateData, type Seller } from "./types";
 import { DEMO_WATCHES } from "./demo";
 
 const day = (now: number, offset: number) => new Date(now + 4 * 3600e3 + offset * 86400e3).toISOString().slice(0, 10);
@@ -74,7 +74,32 @@ export function sampleOffice(now = Date.now(), extras = false): OfficeData {
     adjustments: [{ invoice_no: "TS001-B0004", delivery: "", pays_by: "", delivery_fee: 60, discount: null, extra: null, extra_label: "", note: "" }],
     ledger,
     sent: [{ id: 1, sent_at: at(past), ref: "TS001-B0002", name: "Layla Example", phone: "+971500000102", total: 11030, balance: 11030, file: "", kind: "Invoice", link: "" }],
-    cards: [], messages: {}, now
+    cards: [], messages: {}, now,
+    private: extras ? samplePrivate(now) : { sales: [], items: [], payments: [] }
+  };
+}
+
+/**
+ * Two private sales (outside the auctions): our own Omega to a UAE buyer, paid in full and delivered; and a consignor's
+ * Breitling from intake to a buyer in Oman, not paid yet.
+ */
+export function samplePrivate(now = Date.now()): PrivateData {
+  const d1 = day(now, -6);
+  const d2 = day(now, -1);
+  const base = { delivery: "" as const, pays_by: "", delivery_fee: null, discount: null, extra: null, extra_label: "", card_scope: "" as const, note: "", courier: "" };
+  const item = { serial: "", year: "", box_papers: "", description: "", cost: null, seller_net: null, fee_pct: null, seller_paid_on: null, payout_amount: null, payout_account: "", payout_ref: "", intake_item_id: null };
+  return {
+    sales: [
+      { ...base, id: "ps1", no: "PS-0001", sale_date: d1, customer_id: "cB0002", due_on: null, status: "open", delivery_status: "Delivered", delivered_on: d1, created_at: `${d1}T15:00:00+04:00` },
+      { ...base, id: "ps2", no: "PS-0002", sale_date: d2, customer_id: "cB0004", due_on: day(now, 2), status: "open", delivery_status: "", delivered_on: null, created_at: `${d2}T15:00:00+04:00` }
+    ],
+    items: [
+      { ...item, id: "pi1", sale_id: "ps1", position: 1, seller_id: "sTS", brand: "Omega", model: "Speedmaster Professional", reference: "310.30.42.50.01.001", year: "2022", box_papers: "Full set", price: 21000, cost: 17500 },
+      { ...item, id: "pi2", sale_id: "ps2", position: 1, seller_id: "sS1", intake_item_id: "i2", brand: "Breitling", model: "Navitimer 41", reference: "AB0139", year: "2021", box_papers: "Watch + papers", price: 16000 }
+    ],
+    payments: [
+      { id: "pp1", seq: 1, sale_id: "ps1", entry_date: d1, kind: "Payment", method: "Bank transfer", amount: 21030, reference: "Sample transfer", received_by: "", notes: "", card_link_id: null, created_at: `${d1}T16:00:00+04:00` }
+    ]
   };
 }
 

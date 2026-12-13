@@ -12,6 +12,8 @@ import { IS_PREVIEW } from "@/lib/env";
 import { feeRule, ruleText } from "@/lib/office/fees";
 import { FeeScaleEditor } from "@/components/office/FeeScale";
 import { auctionFigures, sellerNowAndLater } from "@/lib/office/seller-account";
+import { privateForSeller } from "@/lib/office/private";
+import { PrivatePayouts } from "@/components/office/Private";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,7 @@ export default async function OfficeSeller({ params }: { params: Promise<{ code:
   const receipts = [...new Set(intake.map(i => i.receipt_no))];
   const n = (v: number | null) => (v == null ? "" : String(v));
   const acct = await loadAcctData().catch(() => null);
+  const pv = privateForSeller(o.private, x.id);
   const payFrom = acct ? moneyAccounts(acct.accounts).map(a => ({ code: a.code, name: a.name })) : [];
   const staff = IS_PREVIEW ? null : await getStaff();
   const admin = IS_PREVIEW || staff?.role === "admin";
@@ -120,6 +123,22 @@ export default async function OfficeSeller({ params }: { params: Promise<{ code:
             </table>
           </div>
           <p className="fine">Payments made to the seller by buyers are removed on the invoice&apos;s page (or Payments).</p>
+        </section>
+      ) : null}
+      {consign && pv.items.length ? (
+        <section className="panel-card" id="private">
+          <h2 className="h-sec">Private sales (outside the auctions)</h2>
+          <p className="fine">
+            Kept apart from their auctions: not in the figures above or on auction statements. Their share of what we&apos;ve sold privately is AED {amt(pv.share)};
+            {" "}due now AED {amt(pv.dueNow)}, when buyers pay AED {amt(pv.later)}, paid AED {amt(pv.paid)}.
+          </p>
+          <PrivatePayouts
+            rows={pv.items.map(i => ({ id: i.id, sale: i.saleNo, title: i.title, price: i.price, net: i.net, payout: i.payout, paidOn: i.seller_paid_on, ref: i.payout_ref }))}
+            accounts={payFrom}
+            defaultAccount={o.data.settings.acct_payout_default || "1020"}
+            admin={admin}
+          />
+          <div className="row"><Link className="btn sm" href={`/admin/office/private/statement/${x.code}`}>Private sales statement</Link></div>
         </section>
       ) : null}
       <section className="panel-card">

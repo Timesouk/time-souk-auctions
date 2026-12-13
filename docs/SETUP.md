@@ -53,9 +53,10 @@ These involve approvals by other companies. Start them now and carry on with the
    Then `supabase/migrations/0011_several_admins.sql` (lets you give staff full admin access). Run it **after** 0010.
    Then `supabase/migrations/0012_card_fees.sql` (a separate card fee for international buyers). Run it **after** 0011.
    Then `supabase/migrations/0013_intl_delivery.sql` (AED 150 delivery added to international orders). Run it **after** 0012.
+   Then `supabase/migrations/0014_private_sales.sql` (private sales: invoices for watches sold outside the auctions). Run it **after** 0013.
 4. Check **Table Editor**: you should see tables such as `auctions`, `lots`, `bids`, `invoices`, `profiles`.
 
-> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0013 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
+> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0014 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
 
 ### 1.3 Copy the API keys into Vercel later
 You'll need these three values in Part 3. Find them in **Project Settings → API Keys** (and **Project Settings → Data API** for the URL):
@@ -390,7 +391,7 @@ Bidders can bid **any amount** above the current bid (the quick buttons and max 
 | Problem | Fix |
 |---|---|
 | Site still shows sample watches | Supabase variables missing, or you didn't redeploy after adding them. |
-| Site shows an error after connecting Supabase | Check all thirteen database files ran, in order: `0001` to `0013` (Part 1.2). |
+| Site shows an error after connecting Supabase | Check all fourteen database files ran, in order: `0001` to `0014` (Part 1.2). |
 | Can't change the timer on a lot | Its timer is running. Sudden death: stop it, or let it end and Reopen. |
 | No email code | Check Resend → **Logs**. Check Supabase SMTP settings (Part 2.3), and that the templates contain `{{ .Token }}`. Look in spam. |
 | Email code says "invalid" | Codes expire after 10 minutes and only the newest code works. Ask for a new one. |
@@ -418,14 +419,14 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 
 ### 13.0 Finding your way around
 
-- **The sidebar** lists every page in the order a week runs: **Home**; **Before the sale** (Intake, Consignment requests, Auctions & lots, Run sheet); **Sale day** (Live console, Lots & results, Sold slips); **After the sale** (Invoices, Payments, Card links, Website winners, Dispatch); **Sellers** (Sellers, Pay sellers, Statements); **Buyers** (Buyers, Website bidders); **Reports** (Auction summary, Accounting, Messages sent); **Setup** (Back office settings, Website settings, Staff, Import workbook). The page you're on is yellow. On a phone, the menu button at the top left opens it.
+- **The sidebar** lists every page in the order a week runs: **Home** and **Private sales** (outside the auctions, see 13.5); **Before the sale** (Intake, Consignment requests, Auctions & lots, Run sheet); **Sale day** (Live console, Lots & results, Sold slips); **After the sale** (Invoices, Payments, Card links, Website winners, Dispatch); **Sellers** (Sellers, Pay sellers, Statements); **Buyers** (Buyers, Website bidders); **Reports** (Auction summary, Accounting, Messages sent); **Setup** (Back office settings, Website settings, Staff, Import workbook). The page you're on is yellow. On a phone, the menu button at the top left opens it.
 - **Home** shows the chosen auction stage by stage, left to right: Intake, Catalogue, Live sale, Results, Invoices, Payments, Dispatch, Pay sellers. Done stages have a tick; the next one to work on is yellow; red means something needs a look (a lot without a buyer, an overdue invoice). Click a stage to open its page. Under it: **Needs you now** for that auction, its money, and **Still open from any auction** so nothing from an earlier week is forgotten.
 - **Quick search:** press **Ctrl K** (⌘K on a Mac), or **/**, or click *Search or jump to…* at the top of the sidebar. Type a few letters of a page or a task (*pay sellers*, *print invoices*, *record payment*) and press Enter. Typing a name, handle or watch also offers **Buyers matching…** and **Lots matching…**.
 - **Choosing the auction:** pages that show one auction have an **Auction** button at the top right; click it and pick another. The choice is remembered as you move between pages.
 
 ### 13.1 Once
 
-1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql` and `0013_intl_delivery.sql` (Part 1.2) if you haven't.
+1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql` and `0014_private_sales.sql` (Part 1.2) if you haven't.
 2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery charges (UAE, and the standard international one), the cash on delivery charge, the card fees (UAE buyers, and international buyers), the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
 3. **Import workbook** (admin): save the workbook in Excel, then choose the `.xlsm` file. The page shows what's in it and what the invoices add up to per auction: compare with the Auctions sheet in Excel, then press **Import into the back office**. Auctions not yet on the website arrive as **Instagram only** (real auctions, not shown on the website). The Ziina key on the workbook's Settings sheet is never read. You can import again later with a newer copy: records are matched and updated, not doubled.
 4. Card links: the back office uses the website's Ziina key (`ZIINA_API_KEY`, Part 5.1). Without it, paste links made in the Ziina app on each invoice's page.
@@ -497,6 +498,25 @@ When paying a seller (**Sellers →** the seller → **Mark paid**), choose the 
 The back office remembers the auction you last chose, so moving between pages (or to Accounting and back) keeps it.
 
 **Auction summary** shows every auction side by side (sales, profit, billed, collected, outstanding, owed to sellers). **Messages sent** lists every WhatsApp message opened from the back office. **Back office settings → WhatsApp wording** lets you change any message in English and Arabic.
+
+
+### 13.5 Private sales (outside the auctions)
+
+For a watch you sell to a customer outside an auction, our own or a consignor's. Needs `0014_private_sales.sql`.
+
+1. **Private sales → New private sale**: choose the buyer (add new buyers on **Buyers** first) and the date. It gets its own number, **PS-0001**, **PS-0002**…
+2. **Add a watch**:
+   - **From intake**: a consigned watch in stock. It leaves stock, so it can't also go into an auction, and Intake shows it as *Sold privately · PS-…*.
+   - **Our own stock**: type the watch, the price and what it cost us (for the profit).
+   - **A consignor's watch** not on Intake: choose the consignor and type the watch.
+   For a consignor's watch, either type **Agreed for the seller** (what they get; the rest is our fee) or leave it empty to use their usual fee, the same rule as auctions (their own %, scale, or the standard).
+3. **Details**: delivery and charges work as on auction invoices (UAE AED 30, international AED 150 or a typed fee, pickup free, cash on delivery charge, discount, extra charge, note, card fee UAE / international, a *Pay by* date).
+4. **Send invoice on WhatsApp**, **Print / save as PDF**, or **Copy buyer's link** (the buyer's private invoice page). **Make a card link** works as on auction invoices; a paid link is recorded on the sale by itself.
+5. **Record payment** (or a refund), and **Delivery** (packed, with courier, delivered / collected).
+6. **Paying the consignor**: once the buyer has paid, the watch is *Due to seller*. On **Sellers →** the seller, **Private sales** lists their privately sold watches: tick, choose the date and account, **Mark … paid** (admin: **Undo**). **Private sales statement** is their printable statement for these watches.
+7. A sale made by mistake: **Cancel this sale** (admin; intake watches go back in stock; any money paid shows as a refund to make), or **Delete** it while it has no payments.
+
+Private sales are kept apart: they're not on auction invoices, Payments, auction statements, sellers' auction balances (Due now / Once every buyer has paid), Pay sellers or the Auction summary. **Home → Still open** reminds you of unpaid ones. In **Accounting** they have their own lines: *1110 Private-sale buyers owe us*, *2110 Owed to consignors: private sales*, *4020 Private sales: own-stock watches*, *4120 … commission*, *4220 … delivery*, *4320 … cash on delivery*, *4420 … card fees*, *4520 … other charges*, *4620 … discounts*, *5020 … cost of own-stock watches sold*. Bank, Ziina, stock and VAT are shared with the auctions, because it's the same money and the same stock. **Who owes what** lists private sales separately.
 
 ---
 

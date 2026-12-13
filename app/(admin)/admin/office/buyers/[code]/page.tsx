@@ -22,6 +22,7 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
   const admin = IS_PREVIEW || staff?.role === "admin";
   const s = o.data.settings;
   const invs = o.invoices.filter(i => i.customer.id === c.id).sort((a, b) => b.auctionNo - a.auctionNo);
+  const priv = o.private.sales.filter(x => x.customer_id === c.id).slice().reverse();
   const entries = o.ledger.filter(e => e.customer_id === c.id).slice().reverse();
   const won = o.lots.filter(l => l.winner_customer_id === c.id);
   const confirm = { phone: c.phone, mode: s.wa_mode, name: c.full_name, ref: "", code: langCode(c.lang || s.wa_lang), invoice: "", balanceBefore: 0, settings: s, overrides: o.data.messages };
@@ -74,6 +75,28 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
               <p className="fine">Also on lots that aren&apos;t sales: {won.filter(l => !l.sold).map(l => `${l.key} (${l.status})`).join(", ")}.</p>
             ) : null}
           </section>
+          {priv.length ? (
+            <section className="panel-card">
+              <span className="k">Private sales (outside the auctions)</span>
+              <div className="tbl-wrap">
+                <table>
+                  <thead><tr><th>Invoice</th><th>Watches</th><th className="n">Total</th><th className="n">Balance</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {priv.map(x => (
+                      <tr key={x.id}>
+                        <td className="mono"><Link href={`/admin/office/private/${x.no}`}>{x.no}</Link></td>
+                        <td>{x.items.map(i => i.title).join(", ")}</td>
+                        <td className="n">{amt(x.total)}</td>
+                        <td className="n">{amt(x.balance)}</td>
+                        <td><Pill s={x.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="fine">Kept apart from auction invoices: not in the auction figures above.</p>
+            </section>
+          ) : null}
           <section className="panel-card">
             <span className="k">Payments, deposits and refunds</span>
             {entries.length ? (

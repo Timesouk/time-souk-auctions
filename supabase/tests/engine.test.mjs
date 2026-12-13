@@ -256,6 +256,39 @@ test("international delivery (0013): AED 150 from the day it's run, can be empti
   await db.query("update office_settings set intl_fee = 150 where id = 1");
 });
 
+test("private sales (0014): sale, watches and payments, checks, one sale per intake watch, own accounts, safe to run again", async () => {
+  const c = (await one("insert into customers (code, instagram) values ('B9701', 'private.buyer') returning id")).id;
+  const sel = (await one("insert into sellers (code, name, kind) values ('S970', 'Private consignor', 'consignment') returning id")).id;
+  const it = (await one("insert into intake_items (receipt_no, item_id, position, seller_id, brand) values ('CR-0970', 'CR-0970-01', 1, $1, 'Omega') returning id", [sel])).id;
+  const sale = (await one("insert into private_sales (no, customer_id) values ('PS-0970', $1) returning id, status, sale_date is not null as dated", [c]));
+  assert.equal(sale.status, "open");
+  assert.equal(sale.dated, true);
+  await db.query("insert into private_items (sale_id, seller_id, intake_item_id, brand, price, seller_net) values ($1, $2, $3, 'Omega', 9000, 8000)", [sale.id, sel, it]);
+  await expectError(db.query("insert into private_items (sale_id, brand, price) values ($1, 'X', -1)", [sale.id]), "new row for relation");
+  await expectError(db.query("insert into private_items (sale_id, brand, price, seller_net) values ($1, 'X', 100, 200)", [sale.id]), "new row for relation");
+  await expectError(db.query("insert into private_items (sale_id, intake_item_id, brand, price) values ($1, $2, 'Again', 100)", [sale.id, it]), "duplicate key");
+  await expectError(db.query("update private_sales set status = 'gone' where id = $1", [sale.id]), "new row for relation");
+  await expectError(db.query("update private_sales set delivery = 'Drone' where id = $1", [sale.id]), "new row for relation");
+  await db.query("insert into private_payments (sale_id, method, amount) values ($1, 'Bank transfer', 9030)", [sale.id]);
+  await expectError(db.query("insert into private_payments (sale_id, method, amount) values ($1, 'Cash', 0)", [sale.id]), "new row for relation");
+  await expectError(db.query("insert into private_payments (sale_id, kind, method, amount) values ($1, 'Deposit', 'Cash', 5)", [sale.id]), "new row for relation");
+  await expectError(db.query("insert into private_sales (no) values ('PS-0970')"), "duplicate key");
+  // a sale with money on it can't be deleted (cancel it instead); its watches go with it when it can
+  await expectError(db.query("delete from private_sales where id = $1", [sale.id]), "update or delete");
+  const codes = (await all("select code from acct_accounts where code in ('1110', '2110', '4020', '4120', '4220', '4320', '4420', '4520', '4620', '5020')")).map(r => r.code);
+  assert.equal(codes.length, 10);
+  const sql = readFileSync(new URL("0014_private_sales.sql", migrationsDir), "utf8").replace(/^notify pgrst.*$/m, "");
+  await db.exec(sql);
+  await db.exec(sql);
+  assert.equal(Number((await one("select count(*) from private_items where sale_id = $1", [sale.id])).count), 1);
+  await db.query("delete from private_payments where sale_id = $1", [sale.id]);
+  await db.query("delete from private_sales where id = $1", [sale.id]);
+  assert.equal(Number((await one("select count(*) from private_items where sale_id = $1", [sale.id])).count), 0);
+  await db.query("delete from intake_items where id = $1", [it]);
+  await db.query("delete from sellers where id = $1", [sel]);
+  await db.query("delete from customers where id = $1", [c]);
+});
+
 test("cash on delivery is an allowed payment method and defaults to a 10 dirham fee", async () => {
   assert.equal((await one("select cod_fee from settings where id = 1")).cod_fee, 10);
   const auc = await makeAuction();

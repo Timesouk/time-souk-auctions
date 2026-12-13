@@ -17,7 +17,13 @@ export type NavLink = {
 export type NavGroup = { label: string | null; links: NavLink[] };
 
 export const NAV: NavGroup[] = [
-  { label: null, links: [{ href: "/admin/office", label: "Home", perAuction: true, exact: true, keywords: "overview dashboard this week to do" }] },
+  {
+    label: null,
+    links: [
+      { href: "/admin/office", label: "Home", perAuction: true, exact: true, keywords: "overview dashboard this week to do" },
+      { href: "/admin/office/private", label: "Private sales", keywords: "outside auction direct sale sell privately invoice ps" }
+    ]
+  },
   {
     label: "Before the sale",
     links: [

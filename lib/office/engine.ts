@@ -1,6 +1,7 @@
 // The back office's rules: every number the auction workbook calculated, in one place.
 // Pure functions (no database), so the same answers show on every page and the rules can be tested.
 import { bandFor, feeRule, type FeeBand } from "./fees";
+import { computePrivate, type PrivateOffice } from "./private";
 import {
   COD, DIRECT, INTL_CARD_METHOD, UAE,
   type Adjustment, type CardScope, type CardLink, type Customer, type IntakeItem, type LedgerEntry, type OAuction, type OfficeData,
@@ -350,6 +351,8 @@ export type Office = {
   owing: InvoiceView[];
   intake: IntakeView[];
   auctions: AuctionSummary[];
+  /** Private sales (outside the auctions), worked out on their own. */
+  private: PrivateOffice;
 };
 
 const lastSent = (sent: SentLog[], ref: string, kind: string) => {
@@ -700,7 +703,10 @@ export function compute(data: OfficeData): Office {
     if (!c.demo && c.depositHeld > 0.005) refunds.push({ source: "deposit", ref: "Deposit", auctionNo: null, customer: c, why: "Deposit held, not used on an invoice", amount: c.depositHeld, paidBy: lastMethod(e => e.customer_id === c.id && e.kind === "Deposit") });
   }
 
-  // Intake: where each consigned watch is now (its latest lot).
+  // Private sales: on their own, so nothing above includes them.
+  const priv = computePrivate(data, { today, customers, sellers });
+
+  // Intake: where each consigned watch is now (sold privately, or its latest lot).
   const latestLot = new Map<string, LotView>();
   for (const l of lots) if (l.intake_item_id && (!l.demo || l.seller?.demo)) latestLot.set(l.intake_item_id, l);
   const intake: IntakeView[] = data.intake
@@ -709,7 +715,9 @@ export function compute(data: OfficeData): Office {
     .map(it => {
       const lot = latestLot.get(it.id);
       let status: string;
+      const ps = priv.intakeSold.get(it.id);
       if (it.returned_on) status = "Returned to seller";
+      else if (ps) status = `Sold privately · ${ps}`;
       else if (!lot) status = "In stock";
       else if (lot.delivery_status === "Returned to seller") status = "Returned to seller";
       else if (lot.status === "Sold" || lot.status === "Sold – add buyer") status = lot.payout === "Paid" ? "Sold · seller paid" : "Sold";
@@ -748,7 +756,7 @@ export function compute(data: OfficeData): Office {
     data, today, lots, lotsById: new Map(lots.map(l => [l.id, l])), invoices, invoicesByNo, ledger,
     customers: customersOut, customersById, sellers: sellersOut, sellersById, refunds,
     owing: invoices.filter(i => i.balance > 0 && i.paysBy !== COD && !i.demo),
-    intake, auctions: summaries
+    intake, auctions: summaries, private: priv
   };
 }
 
@@ -776,8 +784,17 @@ export function withoutDemo(d: OfficeData): OfficeData {
     ledger: d.ledger.filter(e => !(e.customer_id && demoCust.has(e.customer_id)) && !demoInv(e.invoice_no) && !(e.paid_to_seller_id && demoSell.has(e.paid_to_seller_id))),
     sent: d.sent.filter(x => !demoInv(x.ref)),
     cards: d.cards.filter(c => !demoInv(c.invoice_no) && !(c.customer_id && demoCust.has(c.customer_id))),
-    settlements: (d.settlements || []).filter(x => !demoSell.has(x.seller_id))
+    settlements: (d.settlements || []).filter(x => !demoSell.has(x.seller_id)),
+    private: d.private ? withoutDemoPrivate(d.private, demoCust, demoSell) : d.private
   };
+}
+
+/** Private sales to demo buyers, or of demo sellers' watches, are left out of the accounts too. */
+function withoutDemoPrivate(p: NonNullable<OfficeData["private"]>, demoCust: Set<string>, demoSell: Set<string>) {
+  const drop = new Set(p.sales.filter(x => x.customer_id && demoCust.has(x.customer_id)).map(x => x.id));
+  for (const i of p.items) if (i.seller_id && demoSell.has(i.seller_id)) drop.add(i.sale_id);
+  if (!drop.size) return p;
+  return { sales: p.sales.filter(x => !drop.has(x.id)), items: p.items.filter(i => !drop.has(i.sale_id)), payments: p.payments.filter(x => !drop.has(x.sale_id)) };
 }
 
 /** One lot of an auction, as the tray planner needs it. */
