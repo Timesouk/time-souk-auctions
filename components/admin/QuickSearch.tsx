@@ -13,6 +13,7 @@ function tasks(auction: string | null, isAdmin: boolean): Item[] {
   const list: (Omit<Item, "id" | "group" | "words"> & { words?: string; admin?: boolean })[] = [
     { label: "Receive watches from a seller", hint: "Intake", href: "/admin/office/intake", words: "new intake receipt consign drop off" },
     { label: "Create an auction", hint: "Auctions & lots", href: "/admin/auctions", words: "new auction week" },
+    { label: "Sell a watch privately (new invoice)", hint: "Private sales", href: "/admin/office/private", words: "outside auction direct sale private invoice" },
     { label: "Type results after the live", hint: "Lots & results", href: q("/admin/office/lots"), words: "hammer winner sold" },
     { label: "Send invoices not sent yet", hint: "Invoices", href: q("/admin/office/invoices", "show=unsent"), words: "whatsapp bill" },
     { label: "Print all invoices", hint: "Invoices", href: q("/admin/office/invoices/print"), words: "pdf paper" },

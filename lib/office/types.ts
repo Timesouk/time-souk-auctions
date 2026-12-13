@@ -297,7 +297,7 @@ export type SentLog = {
 export type CardLink = {
   id: string;
   created_at: string;
-  kind: "Invoice" | "Lot" | "Deposit";
+  kind: "Invoice" | "Lot" | "Deposit" | "Private";
   invoice_no: string;
   lot_key: string;
   customer_id: string | null;
@@ -323,6 +323,77 @@ export type SellerSettlement = {
   id: string; seller_id: string; entry_date: string; amount: number; account_code: string; reference: string; notes: string; created_at: string;
 };
 
+// ───────────────────────────── private sales (0014) ─────────────────────────────
+// Watches sold outside the auctions: their own invoices (PS-0001), payments and seller payouts.
+
+export type PrivateSale = {
+  id: string;
+  no: string;
+  sale_date: string;
+  customer_id: string | null;
+  /** "" = the buyer's usual */
+  delivery: "" | "Courier" | "Pickup";
+  pays_by: string;
+  /** null = the standard fee (UAE / international) */
+  delivery_fee: number | null;
+  discount: number | null;
+  extra: number | null;
+  extra_label: string;
+  card_scope: CardScope;
+  due_on: string | null;
+  note: string;
+  status: "open" | "cancelled";
+  delivery_status: "" | "Packed" | "With courier" | "Delivered" | "Collected";
+  delivered_on: string | null;
+  courier: string;
+  created_at: string;
+};
+
+export type PrivateItem = {
+  id: string;
+  sale_id: string;
+  position: number;
+  /** A consignor (their watch), or an own-stock seller / null (ours). */
+  seller_id: string | null;
+  /** A consigned watch taken from Intake. */
+  intake_item_id: string | null;
+  brand: string;
+  model: string;
+  reference: string;
+  serial: string;
+  year: string;
+  box_papers: string;
+  description: string;
+  price: number;
+  /** Own stock: what it cost us. */
+  cost: number | null;
+  /** Consigned: the amount agreed for the seller (null = their usual fee). */
+  seller_net: number | null;
+  /** Consigned: this watch's fee % (null = the seller's usual). */
+  fee_pct: number | null;
+  seller_paid_on: string | null;
+  payout_amount: number | null;
+  payout_account: string;
+  payout_ref: string;
+};
+
+export type PrivatePayment = {
+  id: string;
+  seq: number;
+  sale_id: string;
+  entry_date: string;
+  kind: "Payment" | "Refund";
+  method: string;
+  amount: number;
+  reference: string;
+  received_by: string;
+  notes: string;
+  card_link_id: string | null;
+  created_at: string;
+};
+
+export type PrivateData = { sales: PrivateSale[]; items: PrivateItem[]; payments: PrivatePayment[] };
+
 export type MessageOverrides = Record<string, { en?: string | null; ar?: string | null }>;
 
 /** Everything the back office works from. */
@@ -343,6 +414,10 @@ export type OfficeData = {
   needs0009?: boolean;
   /** 0010 (fee scales) hasn't been run yet. */
   needs0010?: boolean;
+  /** Private sales (0014); empty until that update is run. */
+  private?: PrivateData;
+  /** 0014 (private sales) hasn't been run yet. */
+  needs0014?: boolean;
   messages: MessageOverrides;
   /** "Now" in milliseconds, so every page computes against the same clock. */
   now: number;

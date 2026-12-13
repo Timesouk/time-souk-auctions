@@ -26,6 +26,8 @@ export default async function OfficeHome({ searchParams }: { searchParams: Promi
   const dueSellers = o.lots.filter(l => l.payout === "Due to seller" && !l.demo);
   const inStock = o.intake.filter(i => i.status === "In stock" || /: in stock$/.test(i.status)).length;
   const target = sum?.target || o.data.settings.lot_target || 100;
+  const privUnpaid = o.private.sales.filter(x => !x.demo && x.state !== "cancelled" && x.balance > 0.005);
+  const privDue = new Set(o.private.items.filter(i => i.payout === "Due to seller").map(i => i.seller_id)).size;
 
   // this auction, stage by stage: the week runs left to right
   const closed = a?.status === "closed";
@@ -132,6 +134,13 @@ export default async function OfficeHome({ searchParams }: { searchParams: Promi
     },
     { n: inStock, text: `consigned ${inStock === 1 ? "watch is" : "watches are"} in stock, waiting for an auction`, sub: "", href: "/admin/office/intake" },
     {
+      n: privUnpaid.length,
+      text: `private ${privUnpaid.length === 1 ? "sale" : "sales"} not fully paid, ${aed(privUnpaid.reduce((t, x) => t + x.balance, 0))} to collect`,
+      sub: privDue ? `${privDue} ${privDue === 1 ? "seller" : "sellers"} to pay for private sales` : "outside the auctions",
+      href: "/admin/office/private?show=unpaid",
+      warn: privUnpaid.some(x => x.overdue)
+    },
+    {
       n: checks.length,
       text: `payment ${checks.length === 1 ? "row needs" : "rows need"} a look`,
       sub: from(checks.map(e => e.auctionNo)),
@@ -236,8 +245,8 @@ export default async function OfficeHome({ searchParams }: { searchParams: Promi
       )}
 
       <section className="panel-card">
-        <h2 className="h-sec">Still open from any auction</h2>
-        <p className="fine">So nothing from an earlier week gets forgotten.</p>
+        <h2 className="h-sec">Still open</h2>
+        <p className="fine">From any auction, and private sales, so nothing from an earlier week gets forgotten.</p>
         <ul className="to-list">
           {open.map(t => (
             <li key={t.href} className={t.n ? undefined : "zero"}>

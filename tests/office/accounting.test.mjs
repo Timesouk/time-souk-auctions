@@ -120,12 +120,13 @@ test("dates and periods", () => {
 
 test("the chart in code matches the database's starting chart", async () => {
   const { readFileSync } = await import("node:fs");
-  const sql = readFileSync(new URL("../../supabase/migrations/0007_accounting.sql", import.meta.url), "utf8");
+  // 0007 seeds the chart; 0014 adds the private-sale accounts
+  const sql = ["0007_accounting.sql", "0014_private_sales.sql"].map(f => readFileSync(new URL(`../../supabase/migrations/${f}`, import.meta.url), "utf8")).join("\n");
   const seeded = [...sql.matchAll(/\('(\d{4})', '((?:[^']|'')*)', '(\w+)', '(\w*)', (true|false)\)/g)].map(m => [m[1], m[2].replace(/''/g, "'"), m[3], m[4], m[5] === "true"]);
   const { DEFAULT_CHART } = require(out + "chart.js");
-  assert.deepEqual(DEFAULT_CHART.map(a => [a.code, a.name, a.type, a.subtype, a.system]), seeded);
-  // every account the automatic journal uses is a system account
-  const { j } = journal(sampleOffice(NOW));
+  assert.deepEqual(DEFAULT_CHART.map(a => [a.code, a.name, a.type, a.subtype, a.system]), seeded.sort((x, y) => x[0].localeCompare(y[0])));
+  // every account the automatic journal uses is a system account (private sales included)
+  const { j } = journal(sampleOffice(NOW, true));
   const used = new Set(j.lines.map(l => l.account));
   for (const code of used) assert.ok(DEFAULT_CHART.find(a => a.code === code)?.system, code);
 });

@@ -58,7 +58,7 @@ export default async function OfficeCards({ searchParams }: { searchParams: Prom
                   <tr key={l.id}>
                     <td className="nowrap fine">{dubaiStamp(Date.parse(l.created_at))}</td>
                     <td>{l.kind}</td>
-                    <td className="mono">{l.invoice_no ? <Link href={`/admin/office/invoices/${l.invoice_no}`}>{l.invoice_no}</Link> : ""}</td>
+                    <td className="mono">{l.invoice_no ? <Link href={l.kind === "Private" ? `/admin/office/private/${l.invoice_no}` : `/admin/office/invoices/${l.invoice_no}`}>{l.invoice_no}</Link> : ""}</td>
                     <td className="mono">{l.lot_key}</td>
                     <td>{c ? <Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link> : l.name}</td>
                     <td className="n">{amt(l.amount)}</td>

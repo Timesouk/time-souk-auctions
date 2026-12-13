@@ -17,6 +17,7 @@
   },
   "files": [
     "../../lib/office/engine.ts",
+    "../../lib/office/private.ts",
     "../../lib/office/messages.ts",
     "../../lib/office/import.ts",
     "../../lib/office/xlsx.ts",

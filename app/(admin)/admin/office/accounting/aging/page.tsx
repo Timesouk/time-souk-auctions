@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadAccounting } from "@/lib/office/load";
-import { consignorPayables, receivablesAging } from "@/lib/office/accounting";
+import { consignorPayables, privateOwing, receivablesAging } from "@/lib/office/accounting";
 import { m2 } from "@/lib/office/acct-view";
 import { SetupNeeded } from "@/components/office/bits";
 import { PrintButton } from "@/components/office/forms";
@@ -13,6 +13,7 @@ export default async function AgingPage() {
   const { o } = data;
   const ar = receivablesAging(o);
   const pay = consignorPayables(o);
+  const pv = privateOwing(o);
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="adm-head">
@@ -67,6 +68,48 @@ export default async function AgingPage() {
           </div>
         ) : <p className="fine">Nothing owed to consignors.</p>}
       </section>
+      {pv.sales.length || pv.refunds.length || pv.sellers.length ? (
+        <section className="stack" style={{ gap: 8 }}>
+          <h2 className="h-sec">Private sales · buyers owe AED {m2(pv.owed)} · we owe consignors AED {m2(pv.sellers.reduce((t, p) => t + p.due + p.waiting, 0))}</h2>
+          <p className="fine">Outside the auctions, so not in the figures above (accounts 1110 and 2110).</p>
+          {pv.sales.length || pv.refunds.length ? (
+            <div className="tbl-wrap">
+              <table>
+                <thead><tr><th>Invoice</th><th>Date</th><th>Buyer</th><th>Pay by</th><th className="n">Balance</th></tr></thead>
+                <tbody>
+                  {[...pv.sales, ...pv.refunds].map(x => (
+                    <tr key={x.id}>
+                      <td className="mono"><Link href={`/admin/office/private/${x.no}`}>{x.no}</Link></td>
+                      <td className="nowrap">{x.sale_date}</td>
+                      <td>{x.customer ? `${x.customer.code} · ${x.customer.full_name || ""}` : ""}</td>
+                      <td className={x.overdue ? "warn-ink nowrap" : "nowrap"}>{x.due_on || ""}</td>
+                      <td className="n"><b>{x.balance < 0 ? `refund ${m2(-x.balance)}` : m2(x.balance)}</b></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {pv.sellers.length ? (
+            <div className="tbl-wrap">
+              <table>
+                <thead><tr><th>Seller</th><th>IBAN</th><th className="n">Due now (buyer has paid)</th><th className="n">Waiting for the buyer</th><th className="n">Total</th></tr></thead>
+                <tbody>
+                  {pv.sellers.map(p => (
+                    <tr key={p.seller.id}>
+                      <td><Link href={`/admin/office/sellers/${p.seller.code}#private`}>{p.seller.code} · {p.seller.name}</Link></td>
+                      <td className="mono">{p.seller.iban}</td>
+                      <td className="n"><b>{m2(p.due)}</b></td>
+                      <td className="n">{m2(p.waiting)}</td>
+                      <td className="n">{m2(p.due + p.waiting)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   );
 }

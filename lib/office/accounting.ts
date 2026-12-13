@@ -246,6 +246,92 @@ export function buildJournal(o: Office, acct: AcctData): Journal {
     ]);
   }
 
+  // ── private sales: the same kinds of entries, on their own accounts (1110, 2110, 4020–4620, 5020)
+  const ppayouts = new Map<string, { date: string; seller: string; name: string; account: string; ref: string; net: number; items: string[] }>();
+  for (const ps of o.private.sales) {
+    if (ps.demo) continue;
+    const href = `/admin/office/private/${ps.no}`;
+    const who = ps.customer ? `${ps.customer.code} ${ps.customer.full_name || ""}`.trim() : "";
+    if (ps.state !== "cancelled" && ps.items.length) {
+      const lines: Omit<JLine, "key" | "entry" | "date">[] = [];
+      if (ps.own) lines.push({ account: "4020", debit: 0, credit: ps.own, memo: "Own-stock watches" });
+      if (ps.consign) lines.push({ account: "2110", debit: 0, credit: ps.consign, memo: "Consigned watches (sold for the seller)" });
+      if (ps.deliveryFee) lines.push({ account: "4220", debit: 0, credit: ps.deliveryFee, memo: "Delivery" });
+      if (ps.cod) lines.push({ account: "4320", debit: 0, credit: ps.cod, memo: "Cash on delivery charge" });
+      if (ps.extra) lines.push({ account: "4520", debit: 0, credit: ps.extra, memo: ps.extra_label || "Other charges" });
+      if (ps.discount) lines.push({ account: "4620", debit: ps.discount, credit: 0, memo: "Discount" });
+      if (ps.vat) lines.push({ account: "2300", debit: 0, credit: ps.vat, memo: "VAT on the invoice" });
+      const ar = r2(lines.reduce((t, l) => t + l.credit - l.debit, 0));
+      lines.unshift({ account: "1110", debit: ar, credit: 0, memo: who });
+      add({ id: `ps:${ps.no}`, date: ps.sale_date, source: "sale", title: `Private sale ${ps.no}`, ref: ps.no, href }, lines);
+      if (ps.feeMissing) warnings.push(`Private sale ${ps.no}: the international delivery fee isn't added yet.`);
+
+      // our fee on each consignor's watches (and VAT on it), and the cost of our own watches sold
+      const bySeller = new Map<string, { code: string; name: string; fee: number; vat: number; items: string[] }>();
+      let cost = 0;
+      const costed: string[] = [];
+      for (const i of ps.items) {
+        if (i.type === "Consignment") {
+          const k = i.seller?.code || "?";
+          const g = bySeller.get(k) || { code: k, name: i.seller?.name || "", fee: 0, vat: 0, items: [] };
+          g.fee += i.fee;
+          g.vat += i.vatFee;
+          g.items.push(i.title);
+          bySeller.set(k, g);
+          if (i.seller_paid_on) {
+            const account = i.payout_account || s.acct_payout_default || "1020";
+            const code = known(account) ? account : "1020";
+            const pk = `${k}:${i.seller_paid_on}:${code}:${i.payout_ref}`;
+            const p = ppayouts.get(pk) || { date: i.seller_paid_on, seller: k, name: i.seller?.name || "", account: code, ref: i.payout_ref, net: 0, items: [] };
+            p.net += i.payout_amount != null ? Number(i.payout_amount) : i.net;
+            p.items.push(`${ps.no} ${i.title}`);
+            ppayouts.set(pk, p);
+          }
+        } else if (i.cost) {
+          cost += Number(i.cost);
+          costed.push(i.title);
+        } else warnings.push(`Private sale ${ps.no}: ${i.title} (own stock) has no cost, so its profit is the whole price until the cost is typed.`);
+      }
+      for (const [k, g] of bySeller) {
+        if (!g.fee && !g.vat) continue;
+        add({ id: `psfees:${ps.no}:${k}`, date: ps.sale_date, source: "fees", title: `Commission · private sale ${ps.no} · ${g.code}`, ref: ps.no, href }, [
+          { account: "2110", debit: g.fee + g.vat, credit: 0, memo: `${g.code} ${g.name}`.trim() },
+          { account: "4120", debit: 0, credit: g.fee, memo: g.items.join(", ") },
+          { account: "2300", debit: 0, credit: g.vat, memo: "VAT on commission" }
+        ]);
+      }
+      if (cost) {
+        add({ id: `pscogs:${ps.no}`, date: ps.sale_date, source: "cogs", title: `Cost of own stock sold · private sale ${ps.no}`, ref: ps.no, href }, [
+          { account: "5020", debit: cost, credit: 0, memo: costed.join(", ") },
+          { account: "1200", debit: 0, credit: cost, memo: "Out of stock" }
+        ]);
+      }
+    }
+    // money in and out on the sale (a cancelled sale's money stays until it's refunded)
+    for (const p of ps.payments) {
+      const acc = methodAcct(p.method);
+      if (p.kind === "Payment") {
+        add({ id: `pp:${p.id}`, date: p.entry_date, source: "payment", title: `Payment · private sale ${ps.no}`, ref: ps.no, href }, [
+          { account: acc, debit: p.amount, credit: 0, memo: `${p.method}${p.reference ? ` · ${p.reference}` : ""}` },
+          { account: "1110", debit: 0, credit: p.amount - p.cardFee, memo: who },
+          { account: "4420", debit: 0, credit: p.cardFee, memo: "Card fee inside the payment" }
+        ]);
+      } else {
+        add({ id: `pp:${p.id}`, date: p.entry_date, source: "refund", title: `Refund · private sale ${ps.no}`, ref: ps.no, href }, [
+          { account: "1110", debit: p.amount, credit: 0, memo: who },
+          { account: acc, debit: 0, credit: p.amount, memo: `${p.method}${p.reference ? ` · ${p.reference}` : ""}` }
+        ]);
+      }
+    }
+  }
+  for (const [k, p] of ppayouts) {
+    const cash = r2(p.net);
+    add({ id: `pspayout:${k}`, date: p.date, source: "payout", title: `Seller payout · private sales · ${p.seller} ${p.name}`.trim(), ref: p.ref || p.items.join(", "), href: `/admin/office/sellers/${p.seller}#private` }, [
+      { account: "2110", debit: cash, credit: 0, memo: p.items.join(", ") },
+      { account: p.account, debit: 0, credit: cash, memo: p.ref || "Payout" }
+    ]);
+  }
+
   // ── entries typed under Accounting
   for (const m of acct.entries) {
     if (m.void) continue;
@@ -442,6 +528,25 @@ export function consignorPayables(o: Office) {
       return { seller: x, due: r2(due + (x.owed - lots.reduce((t, l) => t + l.toPay, 0))), waiting: r2(lots.filter(l => l.payout === "Wait – buyer not paid").reduce((t, l) => t + l.toPay, 0)) };
     })
     .sort((a, b) => b.due + b.waiting - (a.due + a.waiting));
+}
+
+/** Private sales: what buyers still owe, and what we owe consignors (kept apart from the auctions). */
+export function privateOwing(o: Office) {
+  const sales = o.private.sales.filter(x => !x.demo && x.state !== "cancelled" && x.balance > 0.005).sort((a, b) => a.sale_date.localeCompare(b.sale_date));
+  const refunds = o.private.sales.filter(x => !x.demo && x.balance < -0.005);
+  const bySeller = new Map<string, { seller: NonNullable<Office["private"]["items"][number]["seller"]>; due: number; waiting: number }>();
+  for (const i of o.private.items) {
+    if (!i.seller || i.seller.demo || i.type !== "Consignment" || !i.toPay) continue;
+    const g = bySeller.get(i.seller.id) || { seller: i.seller, due: 0, waiting: 0 };
+    if (i.payout === "Due to seller") g.due = r2(g.due + i.toPay);
+    else g.waiting = r2(g.waiting + i.toPay);
+    bySeller.set(i.seller.id, g);
+  }
+  return {
+    sales, refunds,
+    owed: r2(sales.reduce((t, x) => t + x.balance, 0)),
+    sellers: [...bySeller.values()].sort((a, b) => b.due + b.waiting - (a.due + a.waiting))
+  };
 }
 
 // ───────────────────────────── dates ─────────────────────────────

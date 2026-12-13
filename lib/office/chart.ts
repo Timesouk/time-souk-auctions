@@ -1,4 +1,4 @@
-// The starting chart of accounts (the same as supabase/migrations/0007_accounting.sql), for preview mode and tests.
+// The starting chart of accounts (0007_accounting.sql, plus the private-sale accounts from 0014), for preview mode and tests.
 import type { Account } from "./types";
 
 const A = (code: string, name: string, type: Account["type"], subtype: string, system: boolean): Account => ({ code, name, type, subtype, system, active: true, notes: "" });
@@ -11,6 +11,7 @@ export const DEFAULT_CHART: Account[] = [
   A("1050", "Tamara to receive", "asset", "clearing", true),
   A("1060", "Cash on delivery with the courier", "asset", "clearing", true),
   A("1100", "Buyers owe us (accounts receivable)", "asset", "receivable", true),
+  A("1110", "Private-sale buyers owe us", "asset", "receivable", true),
   A("1200", "Watches in stock (own stock, at cost)", "asset", "inventory", true),
   A("1300", "VAT recoverable (input VAT)", "asset", "tax", true),
   A("1400", "Prepayments and deposits paid", "asset", "", false),
@@ -18,6 +19,7 @@ export const DEFAULT_CHART: Account[] = [
   A("1900", "Suspense (to sort out)", "asset", "suspense", true),
   A("2010", "Suppliers we owe (accounts payable)", "liability", "payable", true),
   A("2100", "Owed to consignors", "liability", "consignor", true),
+  A("2110", "Owed to consignors: private sales", "liability", "consignor", true),
   A("2200", "Buyers' deposits held", "liability", "deposits", true),
   A("2300", "VAT payable (output VAT)", "liability", "tax", true),
   A("2400", "Accrued expenses", "liability", "", false),
@@ -27,14 +29,22 @@ export const DEFAULT_CHART: Account[] = [
   A("3100", "Owners' drawings", "equity", "drawings", true),
   A("3900", "Retained earnings", "equity", "retained", true),
   A("4010", "Sales: own-stock watches", "income", "sales", true),
+  A("4020", "Private sales: own-stock watches", "income", "sales", true),
   A("4100", "Seller fees (consignment commission)", "income", "commission", true),
+  A("4120", "Private sales: commission on consigned watches", "income", "commission", true),
   A("4200", "Delivery charges", "income", "", true),
+  A("4220", "Private sales: delivery charges", "income", "", true),
   A("4300", "Cash on delivery charges", "income", "", true),
+  A("4320", "Private sales: cash on delivery charges", "income", "", true),
   A("4400", "Card payment fees charged", "income", "", true),
+  A("4420", "Private sales: card payment fees charged", "income", "", true),
   A("4500", "Other charges on invoices", "income", "", true),
+  A("4520", "Private sales: other charges", "income", "", true),
   A("4600", "Discounts given", "income", "contra", true),
+  A("4620", "Private sales: discounts given", "income", "contra", true),
   A("4900", "Other income", "income", "", true),
   A("5010", "Cost of own-stock watches sold", "expense", "cogs", true),
+  A("5020", "Private sales: cost of own-stock watches sold", "expense", "cogs", true),
   A("5100", "Servicing and repairs before sale", "expense", "cogs", false),
   A("6010", "Courier and delivery", "expense", "", true),
   A("6020", "Payment processing fees (Ziina, Tabby, Tamara)", "expense", "", true),

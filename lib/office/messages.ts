@@ -3,6 +3,7 @@
 import { scaleText, type FeeBand } from "./fees";
 import { COD, UAE, type MessageOverrides, type OfficeSettings } from "./types";
 import { aed, amt, cardIntl, cardRate, r2, type InvoiceView, type LotView } from "./engine";
+import type { PrivateSaleView } from "./private";
 
 export type L = "EN" | "AR";
 
@@ -41,6 +42,9 @@ export const MESSAGES: [string, string, string, string][] = [
     "To pay: bank transfer AED {amount}, or AED {cardamount} by card (includes the {fee} card fee). Bank details above.",
     "للدفع: تحويل بنكي بمبلغ {amount} درهم، أو {cardamount} درهم بالبطاقة (يشمل رسوم البطاقة {fee}). تفاصيل الحساب البنكي في الرسالة أعلاه."],
   ["inv_view", "Invoice: link to the invoice page", "Your invoice: {url}", "فاتورتك: {url}"],
+  ["ps_line", "Private sale: one line per watch", "{watch}: AED {amount}", "{watch}: {amount} درهم"],
+  ["ps_subtotal", "Private sale: total of the watches", "Watches: AED {amount}", "مجموع الساعات: {amount} درهم"],
+  ["ps_pay_by", "Private sale: payment date", "*Please pay by {date}.*", "*يرجى الدفع قبل {date}.*"],
   ["inv_end", "Invoice: last line", "Thank you for buying with {company}!", "شكراً لتعاملك مع {company}!"],
   ["win_title", "Winner: first line", "Congratulations! You won Lot {lot} at {company}:", "مبروك! لقد فزت بالقطعة رقم {lot} في {company}:"],
   ["win_price", "Winner: price", "*Hammer price: AED {amount}*", "*سعر الفوز بالمزاد: {amount} درهم*"],
@@ -275,6 +279,50 @@ export function invoiceMessage(w: Wording, inv: InvoiceView, opts: { link?: stri
 }
 
 const hoursToPay = (w: Wording) => String(w.s.hours_to_pay || 48);
+
+/** A private sale's invoice (outside the auctions): the same wording as auction invoices, without the auction and lot numbers. */
+export function privateInvoiceMessage(w: Wording, ps: PrivateSaleView, opts: { link?: string; url?: string; code?: Code } = {}) {
+  const code = opts.code || langCode(ps.customer?.lang || w.s.wa_lang);
+  const link = opts.link || "";
+  const unpaid = ps.balance > 0.005 && ps.paysBy !== COD;
+  const name = ps.customer?.full_name || "";
+  const greet = (l: L) => w.hello(w.t("greet", l), name) + "\n" + fill(w.t("thanks", l), { company: w.company });
+  const balLine = (l: L) =>
+    ps.balance <= 0.005 ? w.t("paid_full", l) : fill(w.t("balance", l), { amount: amt(ps.balance) }) + (ps.paysBy === COD ? " " + w.t("balance_cod", l) : "");
+  const payBy = (l: L) => (ps.due_on && unpaid ? fill(w.t("ps_pay_by", l), { date: dateText(ps.due_on, l) }) : "");
+  const end = (l: L) => {
+    let s = "";
+    if (opts.url) s += "\n\n" + fill(w.t("inv_view", l), { url: opts.url });
+    const e = w.t("inv_end", l);
+    if (e) s += (opts.url ? "\n" : "\n\n") + fill(e, { company: w.company });
+    return s;
+  };
+  const full = (l: L) => {
+    const head = fill(w.t("inv_head", l), { invoice: ps.no }) + "\n" + dateText(ps.sale_date, l);
+    const lines = ps.items.map(x => "• " + fill(w.t("ps_line", l), { watch: x.title, amount: amt(x.price) })).join("\n");
+    const totals = [
+      ps.items.length > 1 ? fill(w.t("ps_subtotal", l), { amount: amt(ps.subtotal) }) : "",
+      ps.delivery === "Pickup" ? w.t("delivery_pickup", l)
+        : ps.feeMissing ? fill(w.t("delivery_tbc", l), { country: w.country(ps.country, l) })
+          : (ps.deliveryFee || 0) > 0 ? fill(w.t("delivery", l), { country: w.country(ps.country, l), amount: amt(ps.deliveryFee) }) : "",
+      ps.cod > 0 ? fill(w.t("cod_charge", l), { amount: amt(ps.cod) }) : "",
+      ps.extra > 0 ? fill(w.t("other_charge", l), { label: ps.extra_label || "Other charges", amount: amt(ps.extra) }) : "",
+      ps.discount > 0 ? fill(w.t("discount", l), { amount: amt(ps.discount) }) : "",
+      ps.vat > 0 ? fill(w.t("vat", l), { amount: amt(ps.vat) }) : "",
+      ps.cardFee > 0 ? fill(w.t("card_fee_line", l), { amount: amt(ps.cardFee) }) : "",
+      fill(w.t("total", l), { amount: amt(ps.total) }),
+      ps.paid > 0.005 ? fill(w.t("already_paid", l), { amount: amt(ps.paid) }) : "",
+      balLine(l)
+    ].filter(Boolean).join("\n");
+    const pay = unpaid ? "\n\n" + (payBy(l) ? payBy(l) + "\n\n" : "") + w.paySection(l, ps.balance, ps.cardAmount, ps.no, link, ps.cardRate) : "";
+    return greet(l) + "\n\n" + head + "\n\n" + lines + "\n\n" + totals + pay + end(l);
+  };
+  const summary = (l: L) => {
+    const pay = unpaid ? "\n" + (payBy(l) ? payBy(l) + "\n" : "") + fill(w.t("pay_summary", l), { amount: amt(ps.balance), cardamount: amt(ps.cardAmount), fee: pctText(ps.cardRate) }) + "\n" + w.linkText(link, l) : "";
+    return greet(l) + "\n\n" + fill(w.t("inv_head", l), { invoice: ps.no }) + "\n" + balLine(l) + pay + end(l);
+  };
+  return w.both(code, () => full("EN"), () => (code === "AR" ? full("AR") : summary("AR")));
+}
 
 /** "Congratulations! You won Lot 2-05…", sent during the live. */
 export function winnerMessage(w: Wording, lot: LotView, due: number | null, opts: { link?: string; code?: Code; rate?: number } = {}) {

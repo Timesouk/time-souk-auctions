@@ -10,7 +10,8 @@ import {
   DEFAULT_ACCT_METHODS, DEFAULT_SETTINGS,
   type Account, type AcctData, type Cleared, type ManualEntry, type Reconciliation,
   type Adjustment, type CardLink, type Customer, type IntakeItem, type LedgerEntry, type MessageOverrides, type OAuction,
-  type OfficeData, type OfficeSettings, type OLot, type Seller, type SellerSettlement, type SentLog
+  type OfficeData, type OfficeSettings, type OLot, type PrivateData, type PrivateItem, type PrivatePayment, type PrivateSale,
+  type Seller, type SellerSettlement, type SentLog
 } from "./types";
 
 const PAGE = 1000;
@@ -126,6 +127,25 @@ async function loadLive(): Promise<OfficeData> {
     if (!/seller_settlements/.test((e as Error).message || "")) throw e;
     needs0009 = true;
   }
+  // private sales arrive with 0014: until it's run, there simply aren't any
+  let priv: PrivateData = { sales: [], items: [], payments: [] };
+  let needs0014 = false;
+  try {
+    const [ps, pi, pp] = await Promise.all([
+      fetchAll<PrivateSale>(db, "private_sales", "*", "no"),
+      fetchAll<PrivateItem>(db, "private_items", "*", "id"),
+      fetchAll<PrivatePayment>(db, "private_payments", "*", "seq")
+    ]);
+    priv = {
+      sales: nums(ps, ["delivery_fee", "discount", "extra"]).map(x => ({ ...x, card_scope: (x.card_scope || "") as PrivateSale["card_scope"] })),
+      items: nums(pi, ["price", "cost", "seller_net", "fee_pct", "payout_amount"]).map(x => ({ ...x, price: x.price || 0 })),
+      payments: pp.map(x => ({ ...x, seq: Number(x.seq), amount: Number(x.amount) }))
+    };
+  } catch (e) {
+    const m = (e as Error).message || "";
+    if (!/private_/.test(m) || !/does not exist|schema cache|could not find/i.test(m)) throw e;
+    needs0014 = true;
+  }
   const overrides: MessageOverrides = {};
   for (const m of messages) overrides[m.key] = { en: m.en, ar: m.ar };
   return {
@@ -150,6 +170,8 @@ async function loadLive(): Promise<OfficeData> {
     settlements,
     needs0009,
     needs0010: !(settingsRow && "fee_scale" in settingsRow),
+    private: priv,
+    needs0014,
     messages: overrides,
     now: Date.now()
   };

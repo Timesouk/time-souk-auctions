@@ -7,7 +7,7 @@ import { signRef } from "./links";
 import { INTL_CARD_METHOD } from "./types";
 
 export type CardLinkRow = {
-  id: string; kind: "Invoice" | "Lot" | "Deposit"; invoice_no: string; lot_key: string; customer_id: string | null; name: string;
+  id: string; kind: "Invoice" | "Lot" | "Deposit" | "Private"; invoice_no: string; lot_key: string; customer_id: string | null; name: string;
   amount: number; fee: number; card_amount: number; ziina_id: string | null; url: string; status: string; ledger_id: string | null;
   /** Made with the international card fee (0012). */
   intl?: boolean;
@@ -56,6 +56,20 @@ export async function settleCardLink(link: CardLinkRow): Promise<string> {
   const intent = await ziinaGet(link.ziina_id);
   const db = adminClient();
   const now = new Date().toISOString();
+  if (intent.status === "completed" && link.kind === "Private") {
+    // a private sale's link: its payment goes on that sale, never on Payments (auctions)
+    const { data: sale } = await db.from("private_sales").select("id").eq("no", link.invoice_no).maybeSingle();
+    if (!sale) return link.status;
+    await db.from("private_payments").upsert(
+      {
+        import_ref: `ziina:${link.ziina_id}`, sale_id: sale.id, kind: "Payment", method: link.intl ? INTL_CARD_METHOD : PAID_METHOD, amount: link.card_amount,
+        reference: `Ziina ${link.ziina_id}`, notes: "Card link", card_link_id: link.id
+      },
+      { onConflict: "import_ref" }
+    );
+    await db.from("card_links").update({ status: "paid", checked_at: now }).eq("id", link.id);
+    return "paid";
+  }
   if (intent.status === "completed") {
     const { data: entry } = await db
       .from("ledger")

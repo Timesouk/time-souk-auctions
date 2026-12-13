@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { loadOffice } from "@/lib/office/load";
 import { verifyRef } from "@/lib/office/links";
 import { InvoiceDoc } from "@/components/office/InvoiceDoc";
+import { PrivateDoc } from "@/components/office/PrivateDoc";
 import { PrintButton } from "@/components/office/forms";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,9 @@ export default async function BuyerInvoice({ params }: { params: Promise<{ local
   if (!no) notFound();
   const o = await loadOffice().catch(() => null);
   const inv = o?.invoicesByNo.get(no);
-  if (!o || !inv) {
+  // a private sale (outside the auctions) has its own invoice
+  const ps = o?.private.byNo.get(no);
+  if (!o || (!inv && !ps)) {
     return (
       <div className="wrap narrow" style={{ paddingBlock: 40 }}>
         <p className="alert">{locale === "ar" ? "هذه الفاتورة لم تعد متاحة. تواصل معنا على واتساب." : "This invoice isn't available any more. Please contact us on WhatsApp."}</p>
@@ -27,7 +30,7 @@ export default async function BuyerInvoice({ params }: { params: Promise<{ local
       <div className="row no-print" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
         <PrintButton label={locale === "ar" ? "طباعة / حفظ PDF" : "Print / save as PDF"} />
       </div>
-      <InvoiceDoc inv={inv} s={o.data.settings} />
+      {inv ? <InvoiceDoc inv={inv} s={o.data.settings} /> : <PrivateDoc ps={ps!} s={o.data.settings} />}
     </div>
   );
 }
