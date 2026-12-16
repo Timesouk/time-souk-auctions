@@ -6,8 +6,14 @@
 --  · Every website account is also a buyer in the back office (Buyers, B0001…), so the same person is
 --    recognised by their Instagram handle on the Instagram auctions.
 --  · A sign-up whose Instagram handle already belongs to a buyer is linked to that buyer only when the
---    email or mobile matches; otherwise staff confirm it (Buyers › Website sign-ups to match), so nobody
---    sees someone else's invoices by typing their handle.
+--    (verified) email matches, or a mobile number staff verified; otherwise staff confirm it
+--    (Buyers › Website sign-ups to match), so nobody sees someone else's invoices by typing a handle and a number.
+--  · A handle typed at sign-up is "not checked" until staff confirm it (profiles.instagram_confirmed):
+--    the back office says so before an Instagram win is invoiced to that account.
+--  · Passwords: profiles.password_set_at records that the buyer chose one (Supabase gives code sign-ups a
+--    random one, so the auth table can't tell).
+
+alter table public.profiles add column if not exists password_set_at timestamptz;
 
 -- ───────────────────────────── link a website account to a back-office buyer ─────────────────────────────
 
@@ -20,6 +26,7 @@ declare
   c public.customers%rowtype;
   v_country text;
   v_code text;
+  v_n int;
   v_try int := 0;
 begin
   select * into p from public.profiles where id = p_profile;
@@ -35,9 +42,10 @@ begin
     if found then
       -- another website account's buyer: staff sort it out
       if c.profile_id is not null then return null; end if;
-      -- the same person only if the email or mobile matches what staff have for that buyer
+      -- the same person only if the verified email matches what staff have for that buyer,
+      -- or the mobile matches and was verified (a typed number alone proves nothing)
       if not ((c.email <> '' and lower(c.email) = lower(p.email))
-              or (c.phone <> '' and coalesce(p.phone, '') <> '' and c.phone = p.phone)) then
+              or (c.phone <> '' and coalesce(p.phone, '') <> '' and c.phone = p.phone and p.phone_verified_at is not null)) then
         return null;
       end if;
       update public.customers set profile_id = p.id where id = c.id;
@@ -63,17 +71,21 @@ begin
     return c.code;
   end if;
 
-  -- a new buyer, with the next code (B0001, B0002, …)
+  -- a new buyer, with the next code (B0001, B0002, … B10000)
   loop
     v_try := v_try + 1;
-    select 'B' || lpad((coalesce(max(substring(code from '^[Bb]([0-9]+)$')::int), 0) + 1)::text, 4, '0')
-      into v_code from public.customers where code ~* '^B[0-9]+$';
+    select coalesce(max(substring(code from '^[Bb]([0-9]+)$')::int), 0) + 1
+      into v_n from public.customers where code ~* '^B[0-9]+$';
+    v_code := 'B' || lpad(v_n::text, greatest(4, length(v_n::text)), '0');
     begin
       insert into public.customers (code, instagram, full_name, phone, email, address, area, country, lang, profile_id)
       values (v_code, p.instagram, p.full_name, coalesce(p.phone, ''), p.email, coalesce(p.address, ''), coalesce(p.city, ''),
               v_country, case when p.lang = 'ar' then 'ar' else '' end, p.id);
       return v_code;
     exception when unique_violation then
+      -- the same account saved twice at once: the other save made the buyer
+      select code into v_code from public.customers where profile_id = p.id;
+      if found then return v_code; end if;
       if v_try >= 5 then raise; end if;
     end;
   end loop;
@@ -114,7 +126,7 @@ language sql stable security definer set search_path = public as $$
       'role', p.role,
       'suspended', p.suspended,
       'details_complete', public.profile_complete(p),
-      'has_password', coalesce(u.encrypted_password, '') <> '',
+      'has_password', p.password_set_at is not null,
       'buyer_code', (select c.code from public.customers c where c.profile_id = p.id),
       'verified', u.email_confirmed_at is not null and p.terms_accepted_at is not null and public.profile_complete(p) and not p.suspended
     )
@@ -140,6 +152,7 @@ declare
 begin
   if auth.uid() is null then raise exception 'sign_in_required'; end if;
   select * into v_old from public.profiles where id = auth.uid();
+  if v_old.suspended then raise exception 'account_suspended'; end if;
   if length(trim(coalesce(p_full_name, ''))) < 2 then raise exception 'name_required'; end if;
   if v_ig is null then raise exception 'instagram_required'; end if;
   v_phone := coalesce(v_phone, v_old.phone);
@@ -152,8 +165,10 @@ begin
   if exists (select 1 from public.profiles where instagram = v_ig and instagram_confirmed and id <> auth.uid()) then
     raise exception 'instagram_taken';
   end if;
-  -- the handle of another website account's buyer
-  if exists (select 1 from public.customers where lower(instagram) = v_ig and profile_id is not null and profile_id <> auth.uid()) then
+  -- the handle of another website account's buyer, once staff have checked it's theirs
+  -- (unchecked, the sign-up waits for staff instead, so nobody can block a handle by registering it first)
+  if exists (select 1 from public.customers c join public.profiles o on o.id = c.profile_id
+             where lower(c.instagram) = v_ig and c.profile_id <> auth.uid() and o.instagram_confirmed) then
     raise exception 'instagram_taken';
   end if;
   update public.profiles set
@@ -175,6 +190,15 @@ end $$;
 
 revoke all on function public.complete_profile(text, text, text, text, boolean, text, text, text) from public, anon;
 grant execute on function public.complete_profile(text, text, text, text, boolean, text, text, text) to authenticated;
+
+-- Called by the site right after the buyer sets a password (or signs in with one).
+create or replace function public.mark_password_set()
+returns void
+language sql security definer set search_path = public as $$
+  update public.profiles set password_set_at = coalesce(password_set_at, now()) where id = auth.uid();
+$$;
+revoke all on function public.mark_password_set() from public, anon;
+grant execute on function public.mark_password_set() to authenticated;
 
 -- ───────────────────────────── bidding: email-verified and details complete ─────────────────────────────
 
@@ -235,7 +259,10 @@ grant all on public.deposit_notices to service_role;
 do $$
 declare r record;
 begin
-  for r in select id from public.profiles where role = 'bidder' and terms_accepted_at is not null and full_name <> '' loop
+  -- only accounts not yet linked, so running this again never overwrites what staff changed in Buyers
+  for r in select p.id from public.profiles p
+           where p.role = 'bidder' and p.terms_accepted_at is not null and p.full_name <> ''
+             and not exists (select 1 from public.customers c where c.profile_id = p.id) loop
     perform public.sync_customer(r.id);
   end loop;
 end $$;

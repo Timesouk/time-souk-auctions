@@ -9,6 +9,8 @@ import { IS_PREVIEW } from "@/lib/env";
 import { UAE } from "@/lib/office/types";
 import { ConfirmRun } from "@/components/office/ConfirmRun";
 import { deleteCustomer } from "../../actions";
+import { UncheckedHandle } from "@/components/office/WebBuyers";
+import { adminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,9 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
   const won = o.lots.filter(l => l.winner_customer_id === c.id);
   const confirm = { phone: c.phone, mode: s.wa_mode, name: c.full_name, ref: "", code: langCode(c.lang || s.wa_lang), invoice: "", balanceBefore: 0, settings: s, overrides: o.data.messages };
   const lastDepositMethod = entries.find(e => e.kind === "Deposit")?.method || "Bank transfer";
+  // a handle typed at website sign-up that nobody has checked yet (0015)
+  const { data: web } = c.profile_id && !IS_PREVIEW ? await adminClient().from("profiles").select("instagram, instagram_confirmed").eq("id", c.profile_id).maybeSingle() : { data: null };
+  const unchecked = !!(web && !web.instagram_confirmed && c.instagram && web.instagram === c.instagram);
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="adm-head">
@@ -40,6 +45,7 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
         </div>
         <Link className="btn sm" href="/admin/office/buyers">All buyers</Link>
       </div>
+      {unchecked ? <UncheckedHandle customerId={c.id} handle={c.instagram!} /> : null}
       <div className="stats">
         <div><span className="k">Lots won</span><b>{c.lotsWon}</b></div>
         <div><span className="k">Bought</span><b>{amt(c.bought)}</b></div>

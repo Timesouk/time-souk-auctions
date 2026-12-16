@@ -6,6 +6,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { requireStaff, type Staff } from "@/lib/staff";
 import { IS_PREVIEW } from "@/lib/env";
 import { booksClosedUpTo, closedMessage } from "@/lib/office/lock";
+import { nextCustomerCode } from "@/lib/office/engine";
+import { fetchAll } from "@/lib/office/load";
 import type { Result } from "../actions";
 
 const ok = (message: string, id?: string): Result => ({ ok: true, message, id });
@@ -64,19 +66,68 @@ export async function dismissDepositNotice(id: string) {
   });
 }
 
-/** Staff checked it's the same person: the website account joins that buyer. */
-export async function linkSignUp(profileId: string, customerId: string) {
+/**
+ * Staff checked it's the same person: the website account joins that buyer, and its Instagram handle counts as checked.
+ * `takeOver`: the buyer is linked to another website account whose handle nobody checked (someone registered it first).
+ */
+export async function linkSignUp(profileId: string, customerId: string, takeOver = false) {
   return guard(async () => {
     const db = adminClient();
     const { data: c } = await db.from("customers").select("id, code, profile_id").eq("id", customerId).maybeSingle();
     if (!c) return bad("That buyer isn't in Buyers any more.");
-    if (c.profile_id && c.profile_id !== profileId) return bad(`${c.code} already has a website account.`);
+    let from = "";
+    if (c.profile_id && c.profile_id !== profileId) {
+      const { data: holder } = await db.from("profiles").select("instagram_confirmed, full_name, email").eq("id", c.profile_id).maybeSingle();
+      if (!takeOver) return bad(`${c.code} already has a website account.`);
+      if (holder?.instagram_confirmed) return bad(`${c.code}'s handle was checked as ${holder.full_name || holder.email}'s. Uncheck it there first.`);
+      from = holder ? ` It's no longer linked to ${holder.full_name || holder.email}'s account (suspend that account in Website bidders if it wasn't genuine).` : "";
+    }
     const { data: other } = await db.from("customers").select("code").eq("profile_id", profileId).maybeSingle();
     if (other && other.code !== c.code) return bad(`That account is already buyer ${other.code}.`);
     const { error } = await db.from("customers").update({ profile_id: profileId }).eq("id", c.id);
     if (error) return bad(error.message);
+    await db.from("profiles").update({ instagram_confirmed: true }).eq("id", profileId);
     await db.rpc("sync_customer", { p_profile: profileId });
     refresh();
-    return ok(`Linked: the website account is now buyer ${c.code}. Their details came across from the website.`);
+    return ok(`Linked: the website account is now buyer ${c.code}, with its Instagram handle checked.${from}`);
+  });
+}
+
+/** Not the same person: they get a buyer of their own, without the handle (it stays with the existing buyer). */
+export async function separateSignUp(profileId: string) {
+  return guard(async () => {
+    const db = adminClient();
+    const { data: had } = await db.from("customers").select("code").eq("profile_id", profileId).maybeSingle();
+    if (had) return bad(`That account is already buyer ${had.code}.`);
+    const { data: p } = await db.from("profiles").select("full_name, email, phone, country, city, address, lang").eq("id", profileId).maybeSingle();
+    if (!p) return bad("That website account isn't there any more.");
+    for (let i = 0; i < 4; i++) {
+      const code = nextCustomerCode(await fetchAll<{ code: string }>(db, "customers", "code", "code"));
+      const { error } = await db.from("customers").insert({
+        code, instagram: null, full_name: p.full_name || "", phone: p.phone || "", email: p.email || "", address: p.address || "", area: p.city || "",
+        country: p.country === "United Arab Emirates" ? "" : p.country || "", lang: p.lang === "ar" ? "ar" : "", profile_id: profileId,
+        notes: "Website sign-up whose Instagram handle belongs to another buyer: kept separate, without the handle."
+      });
+      if (!error) {
+        refresh();
+        return ok(`They're buyer ${code} now, without the Instagram handle. Their Instagram wins stay with the existing buyer.`);
+      }
+      if (error.code !== "23505") return bad(error.message);
+    }
+    return bad("Couldn't give them a buyer code. Try again.");
+  });
+}
+
+/** Staff checked the handle belongs to this buyer's website account. */
+export async function confirmBuyerInstagram(customerId: string) {
+  return guard(async () => {
+    const db = adminClient();
+    const { data: c } = await db.from("customers").select("code, instagram, profile_id").eq("id", customerId).maybeSingle();
+    if (!c?.profile_id) return bad("This buyer has no website account.");
+    const { error } = await db.from("profiles").update({ instagram_confirmed: true }).eq("id", c.profile_id);
+    if (error) return bad(/duplicate|unique/i.test(error.message) ? `Another website account already has @${c.instagram} checked.` : error.message);
+    refresh();
+    revalidatePath("/admin/bidders");
+    return ok(`@${c.instagram} checked: it's ${c.code}'s.`);
   });
 }

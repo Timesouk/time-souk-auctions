@@ -97,8 +97,12 @@ export function PasswordForm({ locale, hasPassword }: { locale: Locale; hasPassw
         if (pw !== pw2) return setMsg(a.passwordMismatch);
         setBusy(true);
         const { error } = await browserClient()!.auth.updateUser({ password: pw });
+        if (error && !/same/i.test(error.message)) {
+          setBusy(false);
+          return setMsg(error.status === 429 ? a.tooMany : error.message);
+        }
+        await browserClient()!.rpc("mark_password_set");
         setBusy(false);
-        if (error && !/same/i.test(error.message)) return setMsg(error.status === 429 ? a.tooMany : error.message);
         setPw("");
         setPw2("");
         setMsg(a.passwordSaved);

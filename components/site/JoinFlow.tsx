@@ -120,6 +120,8 @@ export function JoinFlow({ locale, mode, next, payDays }: {
     const { error } = await sb!.auth.signInWithPassword({ email: email.trim(), password: pw });
     setBusy(false);
     if (error) return setErr(error.status === 429 ? a.tooMany : a.wrongPassword);
+    // signed in with a password, so they have one
+    await sb!.rpc("mark_password_set");
     router.refresh();
     await loadStatus();
   }
@@ -155,11 +157,14 @@ export function JoinFlow({ locale, mode, next, payDays }: {
 
   async function savePassword(): Promise<boolean> {
     const { error } = await sb!.auth.updateUser({ password: pw });
-    if (!error) return true;
     // "same password" just means it's already set
-    if (/same/i.test(error.message)) return true;
-    setErr(error.status === 429 ? a.tooMany : error.message);
-    return false;
+    if (error && !/same/i.test(error.message)) {
+      setErr(error.status === 429 ? a.tooMany : error.message);
+      return false;
+    }
+    // Supabase can't tell a chosen password from the random one it gives code sign-ups: note it
+    await sb!.rpc("mark_password_set");
+    return true;
   }
 
   async function saveDetails(e: React.FormEvent) {

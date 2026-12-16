@@ -136,7 +136,7 @@ export async function saveLots(changes: LotChange[]) {
     if (!Array.isArray(changes) || !changes.length) return ok("Nothing to save.");
     if (changes.length > 400) return bad("Save fewer rows at a time.");
     const db = adminClient();
-    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, demo", "code");
+    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, demo, profile_id", "code");
     const sellers = await fetchAll<{ id: string; code: string; name: string; kind: string; demo: boolean }>(db, "sellers", "id, code, name, kind, demo", "code");
     const notes: string[] = [];
     let saved = 0;
@@ -196,6 +196,13 @@ export async function saveLots(changes: LotChange[]) {
             }
             priv.winner_text = v.slice(0, 80);
             priv.winner_customer_id = c.id;
+            // a handle typed at website sign-up and not checked by staff yet (0015)
+            if (c.profile_id && c.instagram && normIg(v) === normIg(c.instagram)) {
+              const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
+              if (pr && !pr.instagram_confirmed) {
+                notes.push(`${c.code} (@${c.instagram}) registered on the website and their handle isn't checked yet: before sending the invoice, make sure it's really them (Buyers › ${c.code} › Instagram checked).`);
+              }
+            }
             break;
           }
           case "hammer":
@@ -412,13 +419,14 @@ export async function bringInWebsiteResults(auctionId: string) {
       if (p.leader_id) {
         c = customers.find(x => x.profile_id === p.leader_id);
         if (!c) {
-          const { data: prof } = await db.from("profiles").select("full_name, email, phone, country, instagram, lang, address, city").eq("id", p.leader_id).maybeSingle();
+          const { data: prof } = await db.from("profiles").select("full_name, email, phone, phone_verified_at, country, instagram, lang, address, city").eq("id", p.leader_id).maybeSingle();
           const ig = normIg(prof?.instagram);
           c = ig ? customers.find(x => normIg(x.instagram) === ig) : undefined;
-          // the same person only if that buyer has no website account yet and the email or mobile matches (0015);
-          // otherwise the website bidder becomes a buyer of their own, without the handle
+          // the same person only if that buyer has no website account yet and the (verified) email matches,
+          // or a mobile number staff verified (0015); otherwise the website bidder becomes a buyer of their own, without the handle
           const same = c && !c.profile_id && (
-            (!!c.email && !!prof?.email && c.email.toLowerCase() === prof.email.toLowerCase()) || (!!c.phone && !!prof?.phone && c.phone === prof.phone)
+            (!!c.email && !!prof?.email && c.email.toLowerCase() === prof.email.toLowerCase()) ||
+            (!!c.phone && !!prof?.phone && !!prof.phone_verified_at && c.phone === prof.phone)
           );
           if (c && same) await db.from("customers").update({ profile_id: p.leader_id }).eq("id", c.id);
           else {

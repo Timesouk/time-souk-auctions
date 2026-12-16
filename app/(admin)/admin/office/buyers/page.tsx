@@ -29,16 +29,20 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
   // website sign-ups whose Instagram handle is another buyer's, waiting for staff (0015)
   const linked = new Set(o.data.customers.map(c => c.profile_id).filter(Boolean));
   const { data: profs } = IS_PREVIEW ? { data: [] } : await adminClient()
-    .from("profiles").select("id, full_name, email, phone, instagram, created_at")
+    .from("profiles").select("id, full_name, email, phone, instagram, instagram_confirmed, created_at")
     .eq("role", "bidder").not("terms_accepted_at", "is", null).not("instagram", "is", null)
     .order("created_at", { ascending: false }).limit(1000);
+  const byId = new Map((profs || []).map(p => [p.id, p]));
   const toMatch: SignUpRow[] = (profs || []).filter(p => !linked.has(p.id)).map(p => {
     const c = o.data.customers.find(x => !x.demo && (x.instagram || "").toLowerCase() === p.instagram);
+    const holder = c?.profile_id ? byId.get(c.profile_id) : undefined;
     return {
       profileId: p.id, created_at: p.created_at, name: p.full_name, email: p.email, phone: p.phone || "", instagram: p.instagram,
-      match: c ? { id: c.id, code: c.code, name: c.full_name, phone: c.phone, email: c.email, linked: !!c.profile_id } : null
+      match: c ? { id: c.id, code: c.code, name: c.full_name, phone: c.phone, email: c.email, linked: !!c.profile_id, linkedTo: holder ? `${holder.full_name} (${holder.email})` : "another account" } : null
     };
   });
+  // buyers whose handle came from a website sign-up nobody has checked yet
+  const unchecked = new Set((profs || []).filter(p => !p.instagram_confirmed).map(p => p.id));
   return (
     <div className="stack" style={{ gap: 16 }}>
       {toMatch.length ? <SignUpsToMatch rows={toMatch} /> : null}
@@ -70,7 +74,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
             <tbody>
               {list.slice(0, 500).map(c => (
                 <tr key={c.id}>
-                  <td className="mono"><Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link>{c.demo ? <small className="sub">demo</small> : null}</td>
+                  <td className="mono"><Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link>{c.demo ? <small className="sub">demo</small> : null}{c.profile_id && unchecked.has(c.profile_id) && c.instagram ? <small className="sub">handle not checked</small> : null}</td>
                   <td>{c.instagram ? `@${c.instagram}` : ""}</td>
                   <td>{c.full_name}</td>
                   <td className="mono nowrap">{c.phone || <span className="warn-ink">missing</span>}</td>

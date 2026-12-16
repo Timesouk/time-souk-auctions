@@ -2,7 +2,7 @@
 // Website buyer accounts in the back office: bank-transfer deposits they told us about, and sign-ups to match.
 import { useState } from "react";
 import { ConfirmButton, Msg, useAction } from "@/components/admin/ui";
-import { dismissDepositNotice, linkSignUp, recordDepositNotice } from "@/app/(admin)/admin/office/web-actions";
+import { confirmBuyerInstagram, dismissDepositNotice, linkSignUp, recordDepositNotice, separateSignUp } from "@/app/(admin)/admin/office/web-actions";
 
 export type NoticeRow = { id: string; created_at: string; amount: number; code: string; name: string; instagram: string | null; phone: string };
 
@@ -42,7 +42,7 @@ function NoticeLine({ r }: { r: NoticeRow }) {
 
 export type SignUpRow = {
   profileId: string; created_at: string; name: string; email: string; phone: string; instagram: string;
-  match: { id: string; code: string; name: string; phone: string; email: string; linked: boolean } | null;
+  match: { id: string; code: string; name: string; phone: string; email: string; linked: boolean; linkedTo: string } | null;
 };
 
 export function SignUpsToMatch({ rows }: { rows: SignUpRow[] }) {
@@ -50,9 +50,9 @@ export function SignUpsToMatch({ rows }: { rows: SignUpRow[] }) {
     <section className="panel-card stack" style={{ gap: 10 }}>
       <h2 className="h3">Website sign-ups to match · {rows.length}</h2>
       <p className="fine">
-        These people registered with an Instagram handle that already belongs to a buyer, but their email and WhatsApp number don’t match that buyer’s.
-        Check with them on Instagram. If it’s the same person, press Link: their account then shows that buyer’s purchases and deposits.
-        If not, leave it: they can still bid on the website, and their Instagram wins stay with the existing buyer.
+        These people registered with an Instagram handle that already belongs to a buyer, and their email doesn’t match that buyer’s.
+        Message the handle on Instagram to check who it is. Same person: press Link (their account then shows that buyer’s purchases and deposits).
+        Different person: press Keep separate (they get a buyer code of their own, without the handle; the handle’s Instagram wins stay with the existing buyer).
       </p>
       <div className="tbl-wrap">
         <table>
@@ -70,13 +70,39 @@ function SignUpLine({ r }: { r: SignUpRow }) {
     <tr>
       <td className="fine">{r.created_at.slice(0, 10)}</td>
       <td><b>{r.name}</b> <span className="fine">@{r.instagram}</span><div className="fine">{r.email} · {r.phone}</div></td>
-      <td>{r.match ? <><b className="mono">{r.match.code}</b> {r.match.name}<div className="fine">{[r.match.email, r.match.phone].filter(Boolean).join(" · ") || "no contact details"}</div></> : "—"}</td>
       <td>
-        {r.match && !r.match.linked ? (
-          <ConfirmButton label={`Same person: link to ${r.match.code}`} confirm="Checked it’s them? Tap again" disabled={pending} onConfirm={() => run(() => linkSignUp(r.profileId, r.match!.id))} />
-        ) : <span className="fine">{r.match?.linked ? "That buyer already has a website account" : ""}</span>}
+        {r.match ? <><b className="mono">{r.match.code}</b> {r.match.name}<div className="fine">{[r.match.email, r.match.phone].filter(Boolean).join(" · ") || "no contact details"}</div></> : "—"}
+        {r.match?.linked ? <div className="fine">Already linked to the website account of {r.match.linkedTo}, handle not checked</div> : null}
+      </td>
+      <td>
+        <div className="stack" style={{ gap: 6 }}>
+          {r.match ? (
+            <ConfirmButton
+              label={r.match.linked ? `It’s this person: move ${r.match.code} to them` : `Same person: link to ${r.match.code}`}
+              confirm="Checked on Instagram it’s them? Tap again"
+              disabled={pending}
+              onConfirm={() => run(() => linkSignUp(r.profileId, r.match!.id, r.match!.linked))}
+            />
+          ) : null}
+          <ConfirmButton label="Different person: keep separate" confirm="Give them their own buyer code? Tap again" disabled={pending} onConfirm={() => run(() => separateSignUp(r.profileId))} />
+        </div>
         <Msg r={msg} />
       </td>
     </tr>
+  );
+}
+
+/** A buyer's Instagram handle came from their website sign-up and staff haven't checked it yet. */
+export function UncheckedHandle({ customerId, handle }: { customerId: string; handle: string }) {
+  const { pending, msg, run } = useAction();
+  return (
+    <div className="alert info stack" style={{ gap: 8 }}>
+      <span>
+        @{handle} was typed at website sign-up and hasn’t been checked. Before invoicing an Instagram win to this buyer,
+        message @{handle} on Instagram and make sure it’s the same person (name and WhatsApp number above).
+      </span>
+      <div><button className="btn sm" type="button" disabled={pending} onClick={() => run(() => confirmBuyerInstagram(customerId))}>Instagram checked: it’s them</button></div>
+      <Msg r={msg} />
+    </div>
   );
 }

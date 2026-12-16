@@ -158,27 +158,50 @@ test("sign-up: every detail is required; no text-message code needed to bid", as
   await as(U.id, () => db.query("select complete_profile('New Bidder', 'Oman', '@new.bidder', 'ar', true, 'Flat 4, Al Khuwair', 'Muscat', '+96891234567')"));
   const c2 = await one("select code, area, country, phone from customers where profile_id = $1", [U.id]);
   assert.deepEqual(c2, { code: s.buyer_code, area: "Muscat", country: "Oman", phone: "+96891234567" });
-  await db.query("update auth.users set encrypted_password = 'x' where id = $1", [U.id]);
+  // Supabase gives code sign-ups a random password: that isn't one the buyer chose
+  await db.query("update auth.users set encrypted_password = 'random' where id = $1", [U.id]);
+  assert.equal((await as(U.id, () => one("select my_status() s"))).s.has_password, false);
+  await as(U.id, () => db.query("select mark_password_set()"));
   assert.equal((await as(U.id, () => one("select my_status() s"))).s.has_password, true);
+  // a suspended account can't change its details
+  await db.query("update profiles set suspended = true where id = $1", [U.id]);
+  await expectError(as(U.id, () => db.query("select complete_profile('New Bidder', 'Oman', '@new.bidder', 'ar', true)")), "account_suspended");
+  await db.query("update profiles set suspended = false where id = $1", [U.id]);
 });
 
-test("sign-up and Instagram buyers: linked only when the email or mobile matches", async () => {
-  await db.query("insert into customers (code, instagram, full_name, phone) values ('B0901', 'known.buyer', 'Known Buyer', '+971509990001')");
+test("sign-up and Instagram buyers: linked only on a matching verified email or a verified mobile", async () => {
+  await db.query("insert into customers (code, instagram, full_name, email) values ('B0901', 'known.buyer', 'Known Buyer', 'Known@Test.ae')");
   await db.query("insert into customers (code, instagram, full_name, phone) values ('B0902', 'other.buyer', 'Other Buyer', '+971509990002')");
   const K = await makeUser("known@test.ae", { verified: false });
   await db.query("update auth.users set email_confirmed_at = now() where id = $1", [K.id]);
   const s = await as(K.id, () => one("select complete_profile('Known Buyer', 'United Arab Emirates', '@Known.Buyer', 'en', true, 'Villa 7, Jumeirah', 'Dubai', '+971509990001') s")).then(x => x.s);
   assert.equal(s.buyer_code, "B0901");
   assert.equal((await one("select count(*)::int n from customers where lower(instagram) = 'known.buyer'")).n, 1);
-  // someone else typing that handle can't take it over
+  // typing a buyer's handle and their mobile number (unverified) isn't enough
   const X = await makeUser("imposter@test.ae", { verified: false });
   await db.query("update auth.users set email_confirmed_at = now() where id = $1", [X.id]);
-  await expectError(as(X.id, () => db.query("select complete_profile('Imp', 'United Arab Emirates', '@known.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990003')")), "instagram_taken");
-  // a handle staff already have, with other contact details: waits for staff, no second buyer
-  const s2 = await as(X.id, () => one("select complete_profile('Imp', 'United Arab Emirates', '@other.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990003') s")).then(x => x.s);
+  const s2 = await as(X.id, () => one("select complete_profile('Imp', 'United Arab Emirates', '@other.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990002') s")).then(x => x.s);
   assert.equal(s2.buyer_code, null);
   assert.equal((await one("select profile_id from customers where code = 'B0902'")).profile_id, null);
   assert.equal((await one("select count(*)::int n from customers where lower(instagram) = 'other.buyer'")).n, 1);
+  // ...but a mobile number staff verified is
+  await db.query("update profiles set phone_verified_at = now() where id = $1", [X.id]);
+  assert.equal((await as(X.id, () => one("select complete_profile('Imp', 'United Arab Emirates', '@other.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990002') s"))).s.buyer_code, "B0902");
+  // another account's handle, not checked by staff yet: no error (it waits for staff), no second buyer
+  const Y = await makeUser("second@test.ae", { verified: false });
+  await db.query("update auth.users set email_confirmed_at = now() where id = $1", [Y.id]);
+  const s3 = await as(Y.id, () => one("select complete_profile('Second', 'United Arab Emirates', '@known.buyer', 'en', true, 'Villa 9, Jumeirah', 'Dubai', '+971509990004') s")).then(x => x.s);
+  assert.equal(s3.buyer_code, null);
+  assert.equal((await one("select count(*)::int n from customers where lower(instagram) = 'known.buyer'")).n, 1);
+  // once staff confirm the handle is K's, it's taken
+  await db.query("update profiles set instagram_confirmed = true where id = $1", [K.id]);
+  await db.query("update profiles set instagram = null where id = $1", [Y.id]);
+  await expectError(as(Y.id, () => db.query("select complete_profile('Second', 'United Arab Emirates', '@known.buyer', 'en', true, 'Villa 9, Jumeirah', 'Dubai', '+971509990004')")), "instagram_taken");
+  // buyer codes keep going past B9999
+  await db.query("insert into customers (code, full_name) values ('B9999', 'Last four-digit buyer')");
+  const Z = await makeUser("tenk@test.ae", { verified: false });
+  await db.query("update auth.users set email_confirmed_at = now() where id = $1", [Z.id]);
+  assert.equal((await as(Z.id, () => one("select complete_profile('Ten Thousand', 'United Arab Emirates', '@ten.k', 'en', true, 'Villa 10, Jumeirah', 'Dubai', '+971509990005') s"))).s.buyer_code, "B10000");
 });
 
 test("pre-bids only open at the set time and never on drafts", async () => {
