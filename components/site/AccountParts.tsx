@@ -4,7 +4,7 @@ import { useState } from "react";
 import { browserClient } from "@/lib/supabase/client";
 import { getDict, COUNTRY_VALUES } from "@/lib/i18n/dict";
 import { toE164 } from "@/lib/format";
-import { profileErrorText } from "./JoinFlow";
+import { profileErrorText, samePassword } from "./JoinFlow";
 import type { Locale, MyStatus } from "@/lib/types";
 
 export function SignOutButton({ locale, label }: { locale: Locale; label: string }) {
@@ -97,7 +97,7 @@ export function PasswordForm({ locale, hasPassword }: { locale: Locale; hasPassw
         if (pw !== pw2) return setMsg(a.passwordMismatch);
         setBusy(true);
         const { error } = await browserClient()!.auth.updateUser({ password: pw });
-        if (error && !/same/i.test(error.message)) {
+        if (error && !samePassword(error)) {
           setBusy(false);
           return setMsg(error.status === 429 ? a.tooMany : error.message);
         }

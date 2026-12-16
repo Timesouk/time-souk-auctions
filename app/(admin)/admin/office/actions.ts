@@ -406,6 +406,7 @@ export async function bringInWebsiteResults(auctionId: string) {
     let filled = 0;
     let skipped = 0;
     const added: string[] = [];
+    const unchecked: string[] = [];
     for (const l of lots || []) {
       const p = (Array.isArray(l.lot_private) ? l.lot_private[0] : l.lot_private) as { leader_id: string | null; leader_ig: string | null; hammer: number | null; winner_customer_id: string | null; exception: string | null } | null;
       const ended = l.ends_at && Date.parse(l.ends_at) <= now;
@@ -448,6 +449,11 @@ export async function bringInWebsiteResults(auctionId: string) {
           customers.push(c);
           added.push(c.code);
         }
+        // a handle typed at website sign-up and not checked by staff yet (0015)
+        if (c?.profile_id) {
+          const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
+          if (pr && !pr.instagram_confirmed) unchecked.push(`${c.code} (@${c.instagram})`);
+        }
       }
       if (!c) continue;
       const { error: e } = await db.from("lot_private").upsert(
@@ -463,6 +469,7 @@ export async function bringInWebsiteResults(auctionId: string) {
     const parts = [`${filled} result${filled === 1 ? "" : "s"} brought in.`, ...trays];
     if (skipped) parts.push(`${skipped} already had a result typed (left as typed).`);
     if (added.length) parts.push(`New buyers: ${added.join(", ")}.`);
+    if (unchecked.length) parts.push(`Check before invoicing: ${[...new Set(unchecked)].join(", ")} registered on the website and their handle isn't checked yet (Buyers › the buyer › Instagram checked).`);
     if (synced) parts.push(`${synced} website payment${synced === 1 ? "" : "s"} added to Payments.`);
     return ok(parts.join(" "));
   });

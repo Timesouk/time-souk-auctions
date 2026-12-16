@@ -68,28 +68,45 @@ export async function dismissDepositNotice(id: string) {
 
 /**
  * Staff checked it's the same person: the website account joins that buyer, and its Instagram handle counts as checked.
- * `takeOver`: the buyer is linked to another website account whose handle nobody checked (someone registered it first).
+ * `takeOver`: the buyer belongs to another website account whose handle nobody checked (someone registered the handle
+ * first). Only the handle moves: that buyer keeps its own history without the handle, and this account becomes a
+ * buyer with it.
  */
 export async function linkSignUp(profileId: string, customerId: string, takeOver = false) {
   return guard(async () => {
     const db = adminClient();
-    const { data: c } = await db.from("customers").select("id, code, profile_id").eq("id", customerId).maybeSingle();
+    const { data: c } = await db.from("customers").select("id, code, instagram, profile_id").eq("id", customerId).maybeSingle();
     if (!c) return bad("That buyer isn't in Buyers any more.");
-    let from = "";
-    if (c.profile_id && c.profile_id !== profileId) {
-      const { data: holder } = await db.from("profiles").select("instagram_confirmed, full_name, email").eq("id", c.profile_id).maybeSingle();
-      if (!takeOver) return bad(`${c.code} already has a website account.`);
-      if (holder?.instagram_confirmed) return bad(`${c.code}'s handle was checked as ${holder.full_name || holder.email}'s. Uncheck it there first.`);
-      from = holder ? ` It's no longer linked to ${holder.full_name || holder.email}'s account (suspend that account in Website bidders if it wasn't genuine).` : "";
-    }
     const { data: other } = await db.from("customers").select("code").eq("profile_id", profileId).maybeSingle();
     if (other && other.code !== c.code) return bad(`That account is already buyer ${other.code}.`);
+    const confirm = async () => {
+      const { error } = await db.from("profiles").update({ instagram_confirmed: true }).eq("id", profileId);
+      return error ? ` (The handle couldn't be marked checked: ${/duplicate|unique/i.test(error.message) ? "another website account has it checked" : error.message}.)` : "";
+    };
+
+    if (c.profile_id && c.profile_id !== profileId) {
+      if (!takeOver) return bad(`${c.code} already has a website account.`);
+      const { data: holder } = await db.from("profiles").select("instagram_confirmed, full_name, email").eq("id", c.profile_id).maybeSingle();
+      if (holder?.instagram_confirmed) return bad(`${c.code}'s handle was checked as ${holder.full_name || holder.email}'s. Uncheck it in Website bidders first.`);
+      const { error: e1 } = await db.from("customers")
+        .update({ instagram: null, notes: `@${c.instagram} moved to another website account after staff checked it.`, updated_at: new Date().toISOString() })
+        .eq("id", c.id);
+      if (e1) return bad(e1.message);
+      const warn = await confirm();
+      const { data: code } = await db.rpc("sync_customer", { p_profile: profileId });
+      refresh();
+      return ok(
+        `@${c.instagram} now belongs to this account${code ? `, buyer ${code}` : ""}. ${c.code} keeps its own history without the handle` +
+        ` (suspend that account in Website bidders if it wasn't genuine). Instagram wins already on ${c.code}: change their winner on Lots & results.${warn}`
+      );
+    }
+
     const { error } = await db.from("customers").update({ profile_id: profileId }).eq("id", c.id);
     if (error) return bad(error.message);
-    await db.from("profiles").update({ instagram_confirmed: true }).eq("id", profileId);
+    const warn = await confirm();
     await db.rpc("sync_customer", { p_profile: profileId });
     refresh();
-    return ok(`Linked: the website account is now buyer ${c.code}, with its Instagram handle checked.${from}`);
+    return ok(`Linked: the website account is now buyer ${c.code}, with its Instagram handle checked.${warn}`);
   });
 }
 

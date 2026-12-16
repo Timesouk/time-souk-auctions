@@ -14,6 +14,7 @@ import { loadOffice } from "@/lib/office/load";
 import { signRef } from "@/lib/office/links";
 import type { InvoiceStatus } from "@/lib/office/engine";
 import type { Locale } from "@/lib/types";
+import { adminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +36,17 @@ const PILL: Record<Purchase["state"], string> = { paid: "ok", part: "warn", unpa
 /** This buyer's back-office records: invoices from every auction (Instagram or website), private sales and deposits. */
 async function buyerRecords(profileId: string, locale: Locale) {
   const t = getDict(locale).account;
-  const o = await loadOffice().catch(() => null);
+  const [o, { data: prof }] = await Promise.all([
+    loadOffice().catch(() => null),
+    adminClient().from("profiles").select("instagram, instagram_confirmed").eq("id", profileId).maybeSingle()
+  ]);
   const c = o?.customers.find(x => x.profile_id === profileId && !x.demo);
   if (!o || !c) return null;
+  // Until staff check the Instagram handle typed at sign-up, Instagram wins under that handle aren't shown here:
+  // only invoices for lots this account won on the website itself.
+  const handleChecked = !c.instagram || !!prof?.instagram_confirmed || prof?.instagram !== c.instagram;
   const purchases: Purchase[] = [
-    ...o.invoices.filter(i => i.customer.id === c.id && !i.demo).map(i => ({
+    ...o.invoices.filter(i => i.customer.id === c.id && !i.demo && (handleChecked || i.lots.every(l => l.leader_id === profileId))).map(i => ({
       no: i.no,
       date: i.auction?.sale_date || "",
       where: t.auctionN(i.auctionNo),

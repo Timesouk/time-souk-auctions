@@ -78,7 +78,7 @@ function SignUpLine({ r }: { r: SignUpRow }) {
         <div className="stack" style={{ gap: 6 }}>
           {r.match ? (
             <ConfirmButton
-              label={r.match.linked ? `It’s this person: move ${r.match.code} to them` : `Same person: link to ${r.match.code}`}
+              label={r.match.linked ? `The handle is theirs: take it off ${r.match.code}` : `Same person: link to ${r.match.code}`}
               confirm="Checked on Instagram it’s them? Tap again"
               disabled={pending}
               onConfirm={() => run(() => linkSignUp(r.profileId, r.match!.id, r.match!.linked))}

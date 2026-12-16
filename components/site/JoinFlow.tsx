@@ -13,6 +13,9 @@ import type { Locale, MyStatus } from "@/lib/types";
 
 type Step = "loading" | "email" | "code" | "details" | "password" | "done";
 
+/** Supabase's answer when the new password is the one already set. */
+export const samePassword = (e: { code?: string; message: string }) => e.code === "same_password" || /same|different from the old/i.test(e.message);
+
 /** The database's sign-up checks, in the buyer's language. */
 export function profileErrorText(a: ReturnType<typeof getDict>["auth"], msg: string) {
   if (msg.startsWith("instagram_taken")) return a.igTaken;
@@ -59,6 +62,8 @@ export function JoinFlow({ locale, mode, next, payDays }: {
   const [err, setErr] = useState("");
   // a sign-up finished in this visit goes on to the (optional) deposit page
   const [fresh, setFresh] = useState(false);
+  // the password was saved in this visit (so a second try at the details form doesn't set it again)
+  const [pwSaved, setPwSaved] = useState(false);
 
   const route = useCallback((s: MyStatus | null, justSaved = false) => {
     setStatus(s);
@@ -156,14 +161,16 @@ export function JoinFlow({ locale, mode, next, payDays }: {
   }
 
   async function savePassword(): Promise<boolean> {
+    if (pwSaved) return true;
     const { error } = await sb!.auth.updateUser({ password: pw });
     // "same password" just means it's already set
-    if (error && !/same/i.test(error.message)) {
+    if (error && !samePassword(error)) {
       setErr(error.status === 429 ? a.tooMany : error.message);
       return false;
     }
     // Supabase can't tell a chosen password from the random one it gives code sign-ups: note it
     await sb!.rpc("mark_password_set");
+    setPwSaved(true);
     return true;
   }
 
