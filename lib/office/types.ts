@@ -120,6 +120,8 @@ export const PAY_METHODS = ["Bank transfer", "Cash", "Card link (Ziina)", "Tabby
 export const DIRECT = "Paid to seller directly";
 /** A card link made with the international fee is recorded with this method, so the fee inside it uses that rate. */
 export const INTL_CARD_METHOD = "Card link (Ziina, international)";
+/** Deposits carry no card fee: paid deposit links are recorded with this method, so nothing is taken off as a fee. */
+export const DEPOSIT_CARD_METHOD = "Card deposit (Ziina, no fee)";
 /** Methods a payment can be recorded with (the international card link next to the UAE one). */
 export const RECORD_METHODS = [...PAY_METHODS.slice(0, 3), INTL_CARD_METHOD, ...PAY_METHODS.slice(3)];
 /** How a card link's fee is chosen: "" from the buyer's country, or set by hand. */

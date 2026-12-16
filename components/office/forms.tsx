@@ -49,7 +49,9 @@ export function EntryForm({
   defaultSeller?: string;
 }) {
   const direct = kind === "Payment" && !!sellers?.length;
-  const list = [...(methods || RECORD_METHODS), ...(direct ? [DIRECT] : [])];
+  const base = methods || RECORD_METHODS;
+  // a method not in the usual list (e.g. a fee-free card deposit being refunded) stays pickable
+  const list = [...base, ...(method && !base.includes(method) && method !== DIRECT ? [method] : []), ...(direct ? [DIRECT] : [])];
   const init = (): EntryInput => ({
     kind, customer_id: customerId || "", invoice_no: invoiceNo || "", method: method || "Bank transfer", amount: amount && amount > 0 ? String(amount) : "",
     entry_date: today(), reference: "", received_by: "", notes: "", paid_to_seller_id: defaultSeller || (sellers?.length === 1 ? sellers[0].id : "")

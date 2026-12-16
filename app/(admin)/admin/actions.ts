@@ -390,13 +390,13 @@ export async function consoleData(auctionId: string) {
   const [{ data: privs }, { data: maxes }, { data: bidders }, { data: invoices }] = await Promise.all([
     ids.length ? db.from("lot_private").select("lot_id, reserve, source, consignor_name, leader_ig").in("lot_id", ids) : Promise.resolve({ data: [] }),
     ids.length ? db.from("max_bids").select("lot_id, amount, set_at, profiles(paddle, full_name)").in("lot_id", ids) : Promise.resolve({ data: [] }),
-    db.from("profiles").select("paddle, full_name, instagram, instagram_confirmed, phone_verified_at, suspended").order("paddle").limit(5000),
+    db.from("profiles").select("paddle, full_name, instagram, instagram_confirmed, phone, city, address, terms_accepted_at, suspended").order("paddle").limit(5000),
     db.from("invoices").select("id, lot_id, number, status, amount, bidder_id, ig_handle, notified_at, notify_error").eq("auction_id", auctionId).neq("status", "void")
   ]);
   return {
     privs: (privs || []) as { lot_id: string; reserve: number | null; source: string; consignor_name: string; leader_ig: string | null }[],
     maxes: ((maxes || []) as unknown as { lot_id: string; amount: number; profiles: { paddle: number; full_name: string } | null }[]).map(m => ({ lot_id: m.lot_id, amount: m.amount, paddle: m.profiles?.paddle ?? null, name: m.profiles?.full_name || "" })),
-    bidders: (bidders || []).map(b => ({ paddle: b.paddle as number, name: b.full_name as string, ig: b.instagram_confirmed ? (b.instagram as string | null) : null, verified: !!b.phone_verified_at, suspended: !!b.suspended })),
+    bidders: (bidders || []).map(b => ({ paddle: b.paddle as number, name: b.full_name as string, ig: b.instagram_confirmed ? (b.instagram as string | null) : null, verified: !!(b.terms_accepted_at && b.instagram && b.phone && b.city && b.address), suspended: !!b.suspended })),
     // Invoices already created for this auction (staff send each one from the console).
     invoices: (invoices || []) as { id: string; lot_id: string; number: string; status: string; amount: number; bidder_id: string | null; ig_handle: string | null; notified_at: string | null; notify_error: string | null }[]
   };

@@ -448,7 +448,8 @@ export function CardLinkButton({
   const [amt, setAmt] = useState(amount ? String(amount) : "");
   const [abroad, setAbroad] = useState(intl);
   const { pending, msg, run } = useAction();
-  const rate = cardRate(settings, abroad);
+  // deposits carry no card fee
+  const rate = kind === "Deposit" ? 0 : cardRate(settings, abroad);
   const typed = Number(String(amt).replace(/[^\d.]/g, "")) || 0;
   const cardAmount = Math.round((kind === "Deposit" ? typed : amount || 0) * (1 + rate) * 100) / 100;
   const text = url
@@ -456,7 +457,7 @@ export function CardLinkButton({
     : "";
   return (
     <div className="stack" style={{ gap: 6 }}>
-      {choose ? (
+      {choose && kind !== "Deposit" ? (
         <div className="chips" role="group" aria-label="Card fee for this link">
           <button type="button" className="chip" aria-pressed={!abroad} onClick={() => { setAbroad(false); setUrl(""); }}>UAE card <small>{settings.card_fee_pct}%</small></button>
           <button type="button" className="chip" aria-pressed={abroad} onClick={() => { setAbroad(true); setUrl(""); }}>International card <small>{settings.card_fee_intl_pct ?? 5}%</small></button>

@@ -29,6 +29,7 @@ export default async function OfficePayments({ searchParams }: { searchParams: P
   const consignors = o.data.sellers.filter(x => x.kind !== "own").map(x => ({ id: x.id, label: `${x.code} · ${x.name}${x.demo ? " (demo)" : ""}` }));
   // totals leave out the demo (training) auction
   const sum = (k: string) => o.ledger.filter(e => e.kind === k && !e.demo).reduce((t, e) => t + e.amount, 0);
+
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="adm-head">

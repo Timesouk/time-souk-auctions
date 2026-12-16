@@ -1,5 +1,8 @@
 "use client";
-// Sign in / register: email code → your details → mobile code. Picks up wherever the bidder left off.
+// Register / sign in.
+// Register: email code → your details (all required) and a password → an optional deposit.
+// Sign in: email and password, or an email code when the password is forgotten (then choose a new one).
+// Picks up wherever the buyer left off.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -8,14 +11,33 @@ import { getDict, COUNTRY_VALUES } from "@/lib/i18n/dict";
 import { toE164 } from "@/lib/format";
 import type { Locale, MyStatus } from "@/lib/types";
 
-type Step = "loading" | "email" | "code" | "details" | "phone" | "phonecode" | "done";
+type Step = "loading" | "email" | "code" | "details" | "password" | "done";
 
-export function JoinFlow({ locale, mode, next, payDays, channels }: {
+/** Supabase's answer when the new password is the one already set. */
+export const samePassword = (e: { code?: string; message: string }) => e.code === "same_password" || /same|different from the old/i.test(e.message);
+
+/** The database's sign-up checks, in the buyer's language. */
+export function profileErrorText(a: ReturnType<typeof getDict>["auth"], msg: string) {
+  if (msg.startsWith("instagram_taken")) return a.igTaken;
+  if (msg.startsWith("instagram_required")) return a.igRequired;
+  if (msg.startsWith("phone_required")) return a.phoneRequired;
+  if (msg.startsWith("bad_phone")) return a.badPhone;
+  if (msg.startsWith("city_required")) return a.cityRequired;
+  if (msg.startsWith("address_required")) return a.addressRequired;
+  if (msg.startsWith("name_required")) return a.nameRequired;
+  if (msg.startsWith("terms_required")) return a.termsRequired;
+  return msg;
+}
+
+const MIN_PASSWORD = 8;
+
+export function JoinFlow({ locale, mode, next, payDays }: {
   locale: Locale;
   mode: "signin" | "register" | "account";
   next: string;
   payDays: number;
-  channels: ("whatsapp" | "sms")[];
+  /** No longer used: mobile numbers aren't checked by code any more. */
+  channels?: ("whatsapp" | "sms")[];
 }) {
   const t = getDict(locale);
   const a = t.auth;
@@ -23,45 +45,66 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
   const sb = browserClient();
   const [step, setStep] = useState<Step>("loading");
   const [status, setStatus] = useState<MyStatus | null>(null);
+  // sign-in: password first; the code is the way in when it's forgotten
+  const [byCode, setByCode] = useState(mode !== "signin");
   const [email, setEmail] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [country, setCountry] = useState(COUNTRY_VALUES[0]);
   const [ig, setIg] = useState("");
+  const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [city, setCity] = useState("");
   const [agree, setAgree] = useState(false);
-  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [note, setNote] = useState("");
+  // a sign-up finished in this visit goes on to the (optional) deposit page
+  const [fresh, setFresh] = useState(false);
+  // the password was saved in this visit (so a second try at the details form doesn't set it again)
+  const [pwSaved, setPwSaved] = useState(false);
 
-  const route = useCallback((s: MyStatus | null) => {
+  const route = useCallback((s: MyStatus | null, justSaved = false) => {
     setStatus(s);
     if (!s) return setStep("email");
-    if (!s.terms_accepted || !s.full_name) {
+    if (!s.terms_accepted || !s.details_complete) {
       setName(s.full_name || "");
-      if (s.country) setCountry(s.country);
+      if (s.country) setCountry(COUNTRY_VALUES.includes(s.country) ? s.country : "Other");
       setIg(s.instagram ? `@${s.instagram}` : "");
+      setPhone(s.phone || "");
       setAddress(s.address || "");
       setCity(s.city || "");
+      setFresh(true);
       return setStep("details");
     }
-    if (!s.phone_verified) return setStep("phone");
+    if (!s.has_password) return setStep("password");
+    if (justSaved || fresh) {
+      // the deposit window: optional, with "Skip for now"
+      router.push(`/${locale}/account/deposit?welcome=1&next=${encodeURIComponent(next)}`);
+      return;
+    }
+    if (mode === "signin") {
+      router.push(next);
+      router.refresh();
+      return;
+    }
     setStep("done");
-  }, []);
+  }, [fresh, locale, mode, next, router]);
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (justSaved = false) => {
     if (!sb) return route(null);
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return route(null);
     const { data } = await sb.rpc("my_status");
-    route((data as MyStatus) || null);
+    route((data as MyStatus) || null, justSaved);
   }, [sb, route]);
 
   useEffect(() => {
     loadStatus();
-  }, [loadStatus]);
+    // only on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!sb) {
     return (
@@ -72,10 +115,26 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
     );
   }
 
+  const emailOk = () => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  async function signInWithPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    if (!emailOk()) return setErr(a.badEmail);
+    setBusy(true);
+    const { error } = await sb!.auth.signInWithPassword({ email: email.trim(), password: pw });
+    setBusy(false);
+    if (error) return setErr(error.status === 429 ? a.tooMany : a.wrongPassword);
+    // signed in with a password, so they have one
+    await sb!.rpc("mark_password_set");
+    router.refresh();
+    await loadStatus();
+  }
+
   async function sendEmailCode(e?: React.FormEvent) {
     e?.preventDefault();
     setErr("");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setErr(a.badEmail);
+    if (!emailOk()) return setErr(a.badEmail);
     setBusy(true);
     const { error } = await sb!.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, data: { lang: locale } } });
     setBusy(false);
@@ -95,60 +154,89 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
     await loadStatus();
   }
 
+  function passwordProblem() {
+    if (pw.length < MIN_PASSWORD) return a.passwordShort;
+    if (pw !== pw2) return a.passwordMismatch;
+    return "";
+  }
+
+  async function savePassword(): Promise<boolean> {
+    if (pwSaved) return true;
+    const { error } = await sb!.auth.updateUser({ password: pw });
+    // "same password" just means it's already set
+    if (error && !samePassword(error)) {
+      setErr(error.status === 429 ? a.tooMany : error.message);
+      return false;
+    }
+    // Supabase can't tell a chosen password from the random one it gives code sign-ups: note it
+    await sb!.rpc("mark_password_set");
+    setPwSaved(true);
+    return true;
+  }
+
   async function saveDetails(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
+    const e164 = toE164(phone);
     if (name.trim().length < 2) return setErr(a.nameRequired);
+    if (!ig.replace(/[^A-Za-z0-9._]/g, "")) return setErr(a.igRequired);
+    if (!phone.trim()) return setErr(a.phoneRequired);
+    if (!e164) return setErr(a.badPhone);
+    if (!city.trim()) return setErr(a.cityRequired);
+    if (address.trim().length < 5) return setErr(a.addressRequired);
+    const needPw = !status?.has_password;
+    if (needPw) {
+      const p = passwordProblem();
+      if (p) return setErr(p);
+    }
     if (!agree) return setErr(a.termsRequired);
     setBusy(true);
+    if (needPw && !(await savePassword())) return setBusy(false);
     const { data, error } = await sb!.rpc("complete_profile", {
       p_full_name: name, p_country: country, p_instagram: ig, p_lang: locale, p_accept_terms: true,
-      p_address: address.trim(), p_city: city.trim()
+      p_address: address.trim(), p_city: city.trim(), p_phone: e164
     });
     setBusy(false);
-    if (error) return setErr(error.message.startsWith("instagram_taken") ? a.igTaken : error.message);
-    route(data as MyStatus);
+    if (error) return setErr(profileError(error.message));
+    setFresh(true);
+    route({ ...(data as MyStatus), has_password: needPw ? true : (data as MyStatus).has_password }, true);
   }
 
-  async function sendPhoneCode(channel: "whatsapp" | "sms") {
-    setErr("");
-    const e164 = toE164(phone);
-    if (!e164) return setErr(a.badPhone);
-    setBusy(true);
-    const r = await fetch("/api/phone/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: e164, channel, locale }) });
-    const j = await r.json().catch(() => ({}));
-    setBusy(false);
-    if (!r.ok) {
-      const known = j.error === "phone_taken" ? a.phoneTaken : j.error === "too_many" ? a.tooMany : j.error === "bad_phone" ? a.badPhone : "";
-      return setErr(known || `${t.bid.errors.generic} (${j.ref || j.error || r.status})`);
-    }
-    setPhone(e164);
-    setNote(a.phoneSent(e164));
-    setCode("");
-    setStep("phonecode");
-  }
-
-  async function checkPhoneCode(e: React.FormEvent) {
+  async function choosePassword(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
+    const p = passwordProblem();
+    if (p) return setErr(p);
     setBusy(true);
-    const r = await fetch("/api/phone/check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone, code }) });
-    const j = await r.json().catch(() => ({}));
+    const okPw = await savePassword();
     setBusy(false);
-    if (!r.ok) return setErr(j.error === "phone_taken" ? a.phoneTaken : j.error === "too_many" ? a.tooMany : a.badCode);
-    router.refresh();
-    await loadStatus();
+    if (!okPw) return;
+    route(status ? { ...status, has_password: true } : null);
   }
 
-  const stepIndex = step === "email" || step === "code" ? 0 : step === "details" ? 1 : step === "phone" || step === "phonecode" ? 2 : 3;
-  const showStepper = mode !== "signin" || stepIndex > 0;
-  const title = step === "done" ? a.doneTitle : step === "details" ? a.detailsTitle : step === "phone" || step === "phonecode" ? a.phoneTitle : mode === "register" ? a.registerTitle : a.signInTitle;
+  const profileError = (msg: string) => profileErrorText(a, msg);
+
+  const stepIndex = step === "email" || step === "code" ? 0 : step === "details" || step === "password" ? 1 : 2;
+  const showStepper = mode === "register" || step === "details";
+  const title =
+    step === "done" ? a.doneTitle :
+    step === "details" ? a.detailsTitle :
+    step === "password" ? a.passwordTitle :
+    mode === "register" ? a.registerTitle : a.signInTitle;
+
+  const passwordFields = (
+    <>
+      <label className="field">{a.passwordNew}<input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required value={pw} onChange={e => setPw(e.target.value)} /></label>
+      <label className="field">{a.passwordConfirm}<input type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required value={pw2} onChange={e => setPw2(e.target.value)} /></label>
+      <p className="fine">{a.passwordNote}</p>
+    </>
+  );
 
   return (
     <div className="authbox">
       {showStepper && step !== "done" && step !== "loading" ? (
         <div className="stepper" aria-hidden="true">
-          {[a.stepEmail, a.stepDetails, a.stepPhone].map((s, i) => (
+          {[a.stepEmail, a.stepDetails, a.stepDeposit].map((s, i) => (
             <span key={s} className={i === stepIndex ? "on" : i < stepIndex ? "done" : ""}>{s}</span>
           ))}
         </div>
@@ -157,11 +245,25 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
 
       {step === "loading" ? <p className="fine">{t.common.loading}</p> : null}
 
-      {step === "email" ? (
+      {step === "email" && !byCode ? (
+        <form className="stack" onSubmit={signInWithPassword}>
+          <p>{a.signInLede}</p>
+          <label className="field">{a.email}<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+          <label className="field">{a.password}<input type="password" autoComplete="current-password" required value={pw} onChange={e => setPw(e.target.value)} /></label>
+          <button className="btn pri lg" type="submit" disabled={busy}>{a.signIn}</button>
+          <button className="btn sm" type="button" onClick={() => { setErr(""); setByCode(true); }}>{a.useCode}</button>
+          <p className="fine">
+            {a.noAccount} <Link href={`/${locale}/register?next=${encodeURIComponent(next)}`}>{t.nav.register}</Link>
+          </p>
+        </form>
+      ) : null}
+
+      {step === "email" && byCode ? (
         <form className="stack" onSubmit={sendEmailCode}>
-          <p>{mode === "register" ? a.registerLede : a.signInLede}</p>
+          <p>{mode === "register" ? a.registerLede : a.codeLede}</p>
           <label className="field">{a.email}<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
           <button className="btn pri lg" type="submit" disabled={busy}>{a.sendCode}</button>
+          {mode !== "register" ? <button className="btn sm" type="button" onClick={() => { setErr(""); setByCode(false); }}>{a.usePassword}</button> : null}
           <p className="fine">
             {mode === "register" ? a.haveAccount : a.noAccount}{" "}
             <Link href={`/${locale}/${mode === "register" ? "sign-in" : "register"}?next=${encodeURIComponent(next)}`}>{mode === "register" ? t.nav.signIn : t.nav.register}</Link>
@@ -184,18 +286,20 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
       {step === "details" ? (
         <form className="stack" onSubmit={saveDetails}>
           <label className="field">{a.fullName}<input autoComplete="name" required value={name} onChange={e => setName(e.target.value)} /></label>
+          <label className="field">{a.instagram}<input required value={ig} onChange={e => setIg(e.target.value)} placeholder="@yourname" dir="ltr" autoCapitalize="none" spellCheck={false} /></label>
+          <p className="fine">{a.instagramNote}</p>
+          <label className="field">{a.phone}<input type="tel" required autoComplete="tel" dir="ltr" placeholder={a.phonePh} value={phone} onChange={e => setPhone(e.target.value)} /></label>
           <label className="field">{a.country}
-            <select value={country} onChange={e => setCountry(e.target.value)}>
+            <select required value={country} onChange={e => setCountry(e.target.value)}>
               {COUNTRY_VALUES.map((v, i) => <option key={v} value={v}>{t.countries[i]}</option>)}
             </select>
           </label>
-          <label className="field">{a.instagram}<input value={ig} onChange={e => setIg(e.target.value)} placeholder="@yourname" dir="ltr" /></label>
-          <p className="fine">{a.instagramNote}</p>
+          <label className="field">{a.city}<input required maxLength={80} autoComplete="address-level2" value={city} onChange={e => setCity(e.target.value)} /></label>
           <label className="field">{a.address}
-            <textarea rows={2} maxLength={500} autoComplete="street-address" placeholder={a.addressPh} value={address} onChange={e => setAddress(e.target.value)} />
+            <textarea required rows={2} maxLength={500} autoComplete="street-address" placeholder={a.addressPh} value={address} onChange={e => setAddress(e.target.value)} />
           </label>
-          <label className="field">{a.city}<input maxLength={80} autoComplete="address-level2" value={city} onChange={e => setCity(e.target.value)} /></label>
           <p className="fine">{a.addressNote}</p>
+          {!status?.has_password ? passwordFields : null}
           <label className="check">
             <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} />
             <span>{a.agree(payDays)} <Link href={`/${locale}/terms`} target="_blank">{a.readTerms}</Link></span>
@@ -204,23 +308,11 @@ export function JoinFlow({ locale, mode, next, payDays, channels }: {
         </form>
       ) : null}
 
-      {step === "phone" ? (
-        <div className="stack">
-          <p>{a.phoneLede}</p>
-          <label className="field">{a.phone}<input type="tel" autoComplete="tel" dir="ltr" placeholder={a.phonePh} value={phone} onChange={e => setPhone(e.target.value)} /></label>
-          <div className="row">
-            {channels.includes("whatsapp") ? <button className="btn pri" type="button" disabled={busy} onClick={() => sendPhoneCode("whatsapp")}>{a.viaWhatsapp}</button> : null}
-            {channels.includes("sms") ? <button className={`btn${channels.includes("whatsapp") ? "" : " pri"}`} type="button" disabled={busy} onClick={() => sendPhoneCode("sms")}>{a.viaSms}</button> : null}
-          </div>
-        </div>
-      ) : null}
-
-      {step === "phonecode" ? (
-        <form className="stack" onSubmit={checkPhoneCode}>
-          <p>{note}</p>
-          <label className="field">{a.code}<input className="code-input" inputMode="numeric" autoComplete="one-time-code" maxLength={8} required value={code} onChange={e => setCode(e.target.value)} /></label>
-          <button className="btn pri lg" type="submit" disabled={busy || code.replace(/\D/g, "").length < 4}>{a.verify}</button>
-          <button className="btn sm" type="button" onClick={() => setStep("phone")}>{a.resend}</button>
+      {step === "password" ? (
+        <form className="stack" onSubmit={choosePassword}>
+          <p>{a.passwordLede}</p>
+          {passwordFields}
+          <button className="btn pri lg" type="submit" disabled={busy}>{a.savePassword}</button>
         </form>
       ) : null}
 

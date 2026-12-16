@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { JoinFlow } from "@/components/site/JoinFlow";
 import { getSettings } from "@/lib/data";
 import { getDict, isLocale } from "@/lib/i18n/dict";
-import { verifyChannels } from "@/lib/notify/twilio";
 import { safeNext } from "@/lib/next-path";
 
 type P = { params: Promise<{ locale: string }>; searchParams: Promise<{ next?: string }> };
@@ -20,7 +19,7 @@ export default async function RegisterPage({ params, searchParams }: P) {
   const s = await getSettings();
   return (
     <div className="wrap narrow">
-      <JoinFlow locale={locale} mode="register" next={safeNext(sp.next, `/${locale}`)} payDays={s.pay_days} channels={verifyChannels()} />
+      <JoinFlow locale={locale} mode="register" next={safeNext(sp.next, `/${locale}`)} payDays={s.pay_days} />
     </div>
   );
 }

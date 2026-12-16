@@ -4,7 +4,7 @@ import { adminClient } from "../supabase/admin";
 import { SITE_URL } from "../env";
 import { ziinaCreate, ziinaGet, ziinaReady } from "../payments/ziina";
 import { signRef } from "./links";
-import { INTL_CARD_METHOD } from "./types";
+import { DEPOSIT_CARD_METHOD, INTL_CARD_METHOD } from "./types";
 
 export type CardLinkRow = {
   id: string; kind: "Invoice" | "Lot" | "Deposit" | "Private"; invoice_no: string; lot_key: string; customer_id: string | null; name: string;
@@ -24,6 +24,8 @@ export async function makeCardLink(p: {
   kind: CardLinkRow["kind"]; invoiceNo: string; lotKey: string; customerId: string | null; name: string; amount: number; cardAmount: number; expiresAt: string | null; what: string;
   /** Made with the international card fee. */
   intl?: boolean;
+  /** Where Ziina sends the buyer back (paid or not). Default: the invoice, or the home page. */
+  returnUrl?: string;
 }) {
   if (!ziinaReady()) throw new Error("Ziina isn't connected: add ZIINA_API_KEY in Vercel › Settings › Environment Variables.");
   if (!(p.cardAmount >= 2)) throw new Error("The card amount is too small for a link.");
@@ -32,8 +34,9 @@ export async function makeCardLink(p: {
     const { error } = await adminClient().from("card_links").select("intl").limit(1);
     if (error) throw new Error(missing0012(error.message) ? NEEDS_0012 : error.message);
   }
-  const back = p.invoiceNo ? `${SITE_URL}/en/invoice/${signRef(p.invoiceNo)}` : `${SITE_URL}/en`;
-  const intent = await ziinaCreate({ amountAed: p.cardAmount, message: p.what, successUrl: `${back}?paid=1`, cancelUrl: back, failureUrl: back });
+  const back = p.returnUrl || (p.invoiceNo ? `${SITE_URL}/en/invoice/${signRef(p.invoiceNo)}` : `${SITE_URL}/en`);
+  const join = back.includes("?") ? "&" : "?";
+  const intent = await ziinaCreate({ amountAed: p.cardAmount, message: p.what, successUrl: `${back}${join}paid=1`, cancelUrl: back, failureUrl: back });
   const { data, error } = await adminClient()
     .from("card_links")
     .insert({
@@ -76,7 +79,10 @@ export async function settleCardLink(link: CardLinkRow): Promise<string> {
       .upsert(
         {
           import_ref: `ziina:${link.ziina_id}`, kind: link.kind === "Deposit" ? "Deposit" : "Payment", customer_id: link.customer_id,
-          invoice_no: link.kind === "Deposit" ? "" : link.invoice_no, method: link.intl ? INTL_CARD_METHOD : PAID_METHOD, amount: link.card_amount,
+          invoice_no: link.kind === "Deposit" ? "" : link.invoice_no,
+          // deposits carry no fee: a fee-free link is recorded so that nothing is taken off it as a card fee
+          method: link.kind === "Deposit" && !(Number(link.fee) > 0) ? DEPOSIT_CARD_METHOD : link.intl ? INTL_CARD_METHOD : PAID_METHOD,
+          amount: link.card_amount,
           reference: `Ziina ${link.ziina_id}`, notes: link.lot_key ? `Card link for lot ${link.lot_key}` : "Card link"
         },
         { onConflict: "import_ref" }

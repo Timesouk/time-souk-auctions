@@ -355,7 +355,7 @@ export function cardLinkMessage(
         : p.kind === "Deposit" ? w.t("link_deposit", l)
           : p.nLots === 1 ? fill(w.t("link_lot", l), { lot: p.lots, watch: p.watch }).replace(" ()", "")
             : fill(w.t("link_lots", l), { lots: p.lots });
-    let s = fill(w.hello(w.t("link_title", l), p.name), { what, company: w.company }) + "\n\n" + fill(w.t("link_amount", l), { cardamount: amt(p.cardAmount), fee: pctText(p.rate ?? w.rate) }) + "\n" + p.link + "\n\n";
+    let s = fill(w.hello(w.t("link_title", l), p.name), { what, company: w.company }) + "\n\n" + (p.rate === 0 ? (l === "AR" ? `*${amt(p.cardAmount)} درهم*` : `*AED ${amt(p.cardAmount)}*`) : fill(w.t("link_amount", l), { cardamount: amt(p.cardAmount), fee: pctText(p.rate ?? w.rate) })) + "\n" + p.link + "\n\n";
     s += p.due && p.due > p.now ? fill(w.t("link_end", l), { due: w.due(p.due, l) }) : w.t("link_thanks", l);
     return s;
   };
