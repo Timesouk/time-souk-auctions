@@ -395,7 +395,7 @@ export async function bringInWebsiteResults(auctionId: string) {
       .not("current_bid", "is", null);
     if (error) return bad(error.message);
     const now = Date.now();
-    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, profile_id", "code");
+    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, profile_id, email, phone", "code");
     let filled = 0;
     let skipped = 0;
     const added: string[] = [];
@@ -415,10 +415,16 @@ export async function bringInWebsiteResults(auctionId: string) {
           const { data: prof } = await db.from("profiles").select("full_name, email, phone, country, instagram, lang, address, city").eq("id", p.leader_id).maybeSingle();
           const ig = normIg(prof?.instagram);
           c = ig ? customers.find(x => normIg(x.instagram) === ig) : undefined;
-          if (c) await db.from("customers").update({ profile_id: p.leader_id }).eq("id", c.id);
+          // the same person only if that buyer has no website account yet and the email or mobile matches (0015);
+          // otherwise the website bidder becomes a buyer of their own, without the handle
+          const same = c && !c.profile_id && (
+            (!!c.email && !!prof?.email && c.email.toLowerCase() === prof.email.toLowerCase()) || (!!c.phone && !!prof?.phone && c.phone === prof.phone)
+          );
+          if (c && same) await db.from("customers").update({ profile_id: p.leader_id }).eq("id", c.id);
           else {
+            const clash = !!c;
             c = await insertCustomer({
-              profile_id: p.leader_id, instagram: ig, full_name: prof?.full_name || "", phone: prof?.phone || "", email: prof?.email || "",
+              profile_id: p.leader_id, instagram: clash ? null : ig, full_name: prof?.full_name || "", phone: prof?.phone || "", email: prof?.email || "",
               country: prof?.country && prof.country !== "United Arab Emirates" && prof.country !== "AE" ? prof.country : "", address: prof?.address || "", area: prof?.city || "",
               lang: prof?.lang === "ar" ? "ar" : ""
             } as Partial<Customer>);

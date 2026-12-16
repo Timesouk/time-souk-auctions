@@ -54,9 +54,10 @@ These involve approvals by other companies. Start them now and carry on with the
    Then `supabase/migrations/0012_card_fees.sql` (a separate card fee for international buyers). Run it **after** 0011.
    Then `supabase/migrations/0013_intl_delivery.sql` (AED 150 delivery added to international orders). Run it **after** 0012.
    Then `supabase/migrations/0014_private_sales.sql` (private sales: invoices for watches sold outside the auctions). Run it **after** 0013.
+   Then `supabase/migrations/0015_buyer_accounts.sql` (buyer accounts: required details, passwords, every website account a buyer in the back office, deposits from the website). Run it **after** 0014.
 4. Check **Table Editor**: you should see tables such as `auctions`, `lots`, `bids`, `invoices`, `profiles`.
 
-> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0014 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
+> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0015 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
 
 ### 1.3 Copy the API keys into Vercel later
 You'll need these three values in Part 3. Find them in **Project Settings → API Keys** (and **Project Settings → Data API** for the URL):
@@ -259,7 +260,7 @@ Then in the Tamara Partner Portal: **Settings → General Settings → Webhooks 
 
 ## Part 6 · Make yourself the admin
 
-1. Open your site and click **Register**. Enter your email, type the 6-digit code from your inbox, fill in your details, then confirm your phone with the code. You get a paddle number (the first one is 101).
+1. Open your site and click **Register**. Enter your email, type the 6-digit code from your inbox, then fill in your details and choose a password. Skip the deposit. You get a paddle number (the first one is 101).
 2. In Supabase: **SQL Editor → New query**, paste this with your own email, and **Run**:
    ```sql
    update public.profiles set role = 'admin' where email = 'you@yourdomain.com';
@@ -312,7 +313,9 @@ Staff run the live console and the back office day to day: lots, bidders, invoic
 ### 9.1 Rehearsal (test mode, about 45 minutes)
 Use a separate test auction, number **99**, with 3 or 4 lots. Do it with a colleague on a second phone.
 
-- [ ] A new bidder registers: email code arrives, phone code arrives (SMS, then WhatsApp if enabled).
+- [ ] A new bidder registers: the email code arrives; name, Instagram, mobile, country, city and address are all required; they choose a password; the deposit page appears and **Skip for now** works.
+- [ ] They appear in the back office under **Buyers** with a new buyer code. Sign out and sign back in with the email and password.
+- [ ] **My account › Add a deposit:** a card deposit (Ziina test card) shows under Deposits and on **Payments**; a bank-transfer deposit appears on **Payments › Deposits buyers say they sent** with **Record**.
 - [ ] Pre-bid: place a normal bid and a maximum bid from the phone; a second account outbids it; the maximum bid answers automatically.
 - [ ] Change the auction's live start time and check the home-page countdown moves.
 - [ ] **Live console:** put lot 1 on the block. The website shows it big within a second or two.
@@ -391,7 +394,9 @@ Bidders can bid **any amount** above the current bid (the quick buttons and max 
 | Problem | Fix |
 |---|---|
 | Site still shows sample watches | Supabase variables missing, or you didn't redeploy after adding them. |
-| Site shows an error after connecting Supabase | Check all fourteen database files ran, in order: `0001` to `0014` (Part 1.2). |
+| Site shows an error after connecting Supabase | Check all fifteen database files ran, in order: `0001` to `0015` (Part 1.2). |
+| A buyer forgot their password | On **Sign in** they press **Sign in with an email code**, then choose a new password in **My account**. |
+| A sign-up isn't under Buyers | Their Instagram handle belongs to a buyer you already have, with a different email and WhatsApp number. **Buyers › Website sign-ups to match**: check with them on Instagram, then **Link** if it's the same person. |
 | Can't change the timer on a lot | Its timer is running. Sudden death: stop it, or let it end and Reopen. |
 | No email code | Check Resend → **Logs**. Check Supabase SMTP settings (Part 2.3), and that the templates contain `{{ .Token }}`. Look in spam. |
 | Email code says "invalid" | Codes expire after 10 minutes and only the newest code works. Ask for a new one. |
@@ -426,7 +431,7 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 
 ### 13.1 Once
 
-1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql` and `0014_private_sales.sql` (Part 1.2) if you haven't.
+1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql`, `0014_private_sales.sql` and `0015_buyer_accounts.sql` (Part 1.2) if you haven't.
 2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery charges (UAE, and the standard international one), the cash on delivery charge, the card fees (UAE buyers, and international buyers), the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
 3. **Import workbook** (admin): save the workbook in Excel, then choose the `.xlsm` file. The page shows what's in it and what the invoices add up to per auction: compare with the Auctions sheet in Excel, then press **Import into the back office**. Auctions not yet on the website arrive as **Instagram only** (real auctions, not shown on the website). The Ziina key on the workbook's Settings sheet is never read. You can import again later with a newer copy: records are matched and updated, not doubled.
 4. Card links: the back office uses the website's Ziina key (`ZIINA_API_KEY`, Part 5.1). Without it, paste links made in the Ziina app on each invoice's page.
@@ -519,6 +524,17 @@ For a watch you sell to a customer outside an auction, our own or a consignor's.
 Private sales are kept apart: they're not on auction invoices, Payments, auction statements, sellers' auction balances (Due now / Once every buyer has paid), Pay sellers or the Auction summary. **Home → Still open** reminds you of unpaid ones. In **Accounting** they have their own lines: *1110 Private-sale buyers owe us*, *2110 Owed to consignors: private sales*, *4020 Private sales: own-stock watches*, *4120 … commission*, *4220 … delivery*, *4320 … cash on delivery*, *4420 … card fees*, *4520 … other charges*, *4620 … discounts*, *5020 … cost of own-stock watches sold*. Bank, Ziina, stock and VAT are shared with the auctions, because it's the same money and the same stock. **Who owes what** lists private sales separately.
 
 ---
+
+### 13.6 Buyer accounts on the website
+
+Needs `0015_buyer_accounts.sql`.
+
+- **Registering:** email code, then name, Instagram handle, mobile (WhatsApp), country, city and address, all required, and a password. There's no text-message code any more. Then an optional deposit page (**Skip for now**).
+- **Every website account is a buyer** under **Buyers**, with a buyer code, so their Instagram wins land on the same buyer and invoice. Changes they make in **My account** update their buyer details.
+- **A handle you already have:** if someone registers with an Instagram handle that's already a buyer, they're joined to that buyer only when the email or WhatsApp number matches. Otherwise they wait under **Buyers › Website sign-ups to match** until you check with them and press **Link**. Nobody sees another buyer's invoices by typing their handle.
+- **My account** shows their purchases from every auction (Instagram or website) and private sales, with a link to each invoice, plus their deposit and deposit history.
+- **Deposits:** by card, they pay a Ziina link (the card fee from **Settings** is added) and it's recorded on **Payments** by itself. By bank transfer, they see your bank details with their buyer code as the reference and press **I've sent the transfer**: you get an email, and it waits on **Payments › Deposits buyers say they sent**. Press **Record** when the money is in the bank. Deposits come off their invoices automatically.
+- **Passwords:** they sign in with email and password. Forgotten: **Sign in with an email code**, then **My account › Password**.
 
 ## Updating the site later
 

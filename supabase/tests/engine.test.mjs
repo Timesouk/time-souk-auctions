@@ -23,6 +23,7 @@ const SUPABASE_STUB = `
     id uuid primary key default gen_random_uuid(),
     email text,
     email_confirmed_at timestamptz,
+    encrypted_password text default '',
     raw_user_meta_data jsonb default '{}'
   );
   create function auth.uid() returns uuid language sql stable as $$
@@ -50,7 +51,12 @@ async function makeUser(email, { verified = true, staff = false, meta = {} } = {
     [email, verified, JSON.stringify({ full_name: email.split("@")[0], lang: "en", ...meta })]
   );
   if (verified) {
-    await db.query("update profiles set phone = '+97150' || paddle, phone_verified_at = now(), terms_accepted_at = now() where id = $1", [u.id]);
+    await db.query(
+      `update profiles set phone = '+9715000' || paddle, phone_verified_at = now(), terms_accepted_at = now(),
+         instagram = 'u' || paddle, country = 'United Arab Emirates', city = 'Dubai', address = 'Villa 1, Street 2',
+         full_name = case when length(full_name) < 2 then 'Bidder ' || paddle else full_name end where id = $1`,
+      [u.id]
+    );
   }
   if (staff) await db.query("update profiles set role = 'staff' where id = $1", [u.id]);
   const p = await one("select paddle from profiles where id = $1", [u.id]);
@@ -123,12 +129,56 @@ test("bidding needs a signed-in, verified bidder", async () => {
   await expectError(bid(U, lot, 40000), "verification_required");
 });
 
-test("complete_profile records terms; phone verification still required", async () => {
-  const s = await as(U.id, () => one("select complete_profile('New Bidder', 'United Arab Emirates', '@new.bidder', 'ar', true) as s")).then(x => x.s);
+test("sign-up: every detail is required; no text-message code needed to bid", async () => {
+  const cp = (args) => as(U.id, () => db.query(`select complete_profile(${args})`));
+  await expectError(cp("'X', '', '', 'en', false"), "name_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '', 'en', true, 'Villa 3, Street 9', 'Dubai', '+971501234567'"), "instagram_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '@new.bidder', 'en', true, 'Villa 3, Street 9', 'Dubai', null"), "phone_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '@new.bidder', 'en', true, 'Villa 3, Street 9', 'Dubai', '0501234567'"), "bad_phone");
+  await expectError(cp("'New Bidder', '', '@new.bidder', 'en', true, 'Villa 3, Street 9', 'Dubai', '+971501234567'"), "country_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '@new.bidder', 'en', true, 'Villa 3, Street 9', '', '+971501234567'"), "city_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '@new.bidder', 'en', true, '', 'Dubai', '+971501234567'"), "address_required");
+  await expectError(cp("'New Bidder', 'United Arab Emirates', '@new.bidder', 'en', false, 'Villa 3, Street 9', 'Dubai', '+971501234567'"), "terms_required");
+  await db.query("update auth.users set email_confirmed_at = now() where id = $1", [U.id]);
+  const s = await as(U.id, () => one("select complete_profile('New Bidder', 'United Arab Emirates', '@new.bidder', 'ar', true, 'Villa 3, Street 9', 'Dubai', '+971 50 123 4567') as s")).then(x => x.s);
   assert.equal(s.terms_accepted, true);
   assert.equal(s.lang, "ar");
-  assert.equal(s.verified, false);
-  await expectError(as(U.id, () => db.query("select complete_profile('X', '', '', 'en', false)")), "name_required|terms_required");
+  assert.equal(s.phone, "+971501234567");
+  assert.equal(s.phone_verified, false);
+  assert.equal(s.details_complete, true);
+  assert.equal(s.verified, true);
+  assert.equal(s.has_password, false);
+  // and they're a buyer in the back office, with a code
+  assert.match(s.buyer_code, /^B\d{4}$/);
+  const c = await one("select instagram, full_name, phone, email, area, country, address from customers where profile_id = $1", [U.id]);
+  assert.deepEqual(c, { instagram: "new.bidder", full_name: "New Bidder", phone: "+971501234567", email: "new@test.ae", area: "Dubai", country: "", address: "Villa 3, Street 9" });
+  const r = await bid(U, await makeLot(await makeAuction()), 40000);
+  assert.equal(r.leading, true);
+  // a later change of details reaches the same buyer
+  await as(U.id, () => db.query("select complete_profile('New Bidder', 'Oman', '@new.bidder', 'ar', true, 'Flat 4, Al Khuwair', 'Muscat', '+96891234567')"));
+  const c2 = await one("select code, area, country, phone from customers where profile_id = $1", [U.id]);
+  assert.deepEqual(c2, { code: s.buyer_code, area: "Muscat", country: "Oman", phone: "+96891234567" });
+  await db.query("update auth.users set encrypted_password = 'x' where id = $1", [U.id]);
+  assert.equal((await as(U.id, () => one("select my_status() s"))).s.has_password, true);
+});
+
+test("sign-up and Instagram buyers: linked only when the email or mobile matches", async () => {
+  await db.query("insert into customers (code, instagram, full_name, phone) values ('B0901', 'known.buyer', 'Known Buyer', '+971509990001')");
+  await db.query("insert into customers (code, instagram, full_name, phone) values ('B0902', 'other.buyer', 'Other Buyer', '+971509990002')");
+  const K = await makeUser("known@test.ae", { verified: false });
+  await db.query("update auth.users set email_confirmed_at = now() where id = $1", [K.id]);
+  const s = await as(K.id, () => one("select complete_profile('Known Buyer', 'United Arab Emirates', '@Known.Buyer', 'en', true, 'Villa 7, Jumeirah', 'Dubai', '+971509990001') s")).then(x => x.s);
+  assert.equal(s.buyer_code, "B0901");
+  assert.equal((await one("select count(*)::int n from customers where lower(instagram) = 'known.buyer'")).n, 1);
+  // someone else typing that handle can't take it over
+  const X = await makeUser("imposter@test.ae", { verified: false });
+  await db.query("update auth.users set email_confirmed_at = now() where id = $1", [X.id]);
+  await expectError(as(X.id, () => db.query("select complete_profile('Imp', 'United Arab Emirates', '@known.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990003')")), "instagram_taken");
+  // a handle staff already have, with other contact details: waits for staff, no second buyer
+  const s2 = await as(X.id, () => one("select complete_profile('Imp', 'United Arab Emirates', '@other.buyer', 'en', true, 'Villa 8, Jumeirah', 'Dubai', '+971509990003') s")).then(x => x.s);
+  assert.equal(s2.buyer_code, null);
+  assert.equal((await one("select profile_id from customers where code = 'B0902'")).profile_id, null);
+  assert.equal((await one("select count(*)::int n from customers where lower(instagram) = 'other.buyer'")).n, 1);
 });
 
 test("pre-bids only open at the set time and never on drafts", async () => {
@@ -167,10 +217,10 @@ test("a max bid still answers a free-amount bid with one bid step, up to its lim
 
 test("delivery address: saved at sign-up, kept when not sent, and shown to the bidder only", async () => {
   const P = await makeUser("addr@test.ae");
-  const s1 = await as(P.id, () => one("select complete_profile('Addr Person', 'United Arab Emirates', null, 'en', true, 'Villa 12, Street 4, Al Barsha', 'Dubai') as s")).then(x => x.s);
+  const s1 = await as(P.id, () => one("select complete_profile('Addr Person', 'United Arab Emirates', '@addr.person', 'en', true, 'Villa 12, Street 4, Al Barsha', 'Dubai') as s")).then(x => x.s);
   assert.equal(s1.address, "Villa 12, Street 4, Al Barsha");
   assert.equal(s1.city, "Dubai");
-  const s2 = await as(P.id, () => one("select complete_profile('Addr Person', 'United Arab Emirates', null, 'en', true) as s")).then(x => x.s);
+  const s2 = await as(P.id, () => one("select complete_profile('Addr Person', 'United Arab Emirates', '@addr.person', 'en', true) as s")).then(x => x.s);
   assert.equal(s2.address, "Villa 12, Street 4, Al Barsha");
   await db.query("set role authenticated");
   try {
@@ -300,7 +350,7 @@ test("cash on delivery is an allowed payment method and defaults to a 10 dirham 
   const addr = await one("select delivery_address, delivery_city from invoices where id = $1", [inv]);
   assert.equal(addr.delivery_address, "Office 5, Gate Village");
   assert.equal(addr.delivery_city, "Dubai");
-  await db.query("update profiles set address = '', city = '' where id = $1", [A.id]);
+  await db.query("update profiles set address = 'Villa 1, Street 2', city = 'Dubai' where id = $1", [A.id]);
   // Cash on delivery is for deliveries within the UAE only.
   await expectError(db.query("update invoices set cod_fee = 10, cod_requested_at = now(), delivery_country = 'Oman' where id = $1", [inv]), "new row for relation \"invoices\" violates check constraint \"invoices_cod_uae_check");
   await db.query("update invoices set method = 'cod', cod_fee = 10, cod_requested_at = now(), delivery_country = 'United Arab Emirates' where id = $1", [inv]);

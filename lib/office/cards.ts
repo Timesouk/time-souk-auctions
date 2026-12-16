@@ -24,6 +24,8 @@ export async function makeCardLink(p: {
   kind: CardLinkRow["kind"]; invoiceNo: string; lotKey: string; customerId: string | null; name: string; amount: number; cardAmount: number; expiresAt: string | null; what: string;
   /** Made with the international card fee. */
   intl?: boolean;
+  /** Where Ziina sends the buyer back (paid or not). Default: the invoice, or the home page. */
+  returnUrl?: string;
 }) {
   if (!ziinaReady()) throw new Error("Ziina isn't connected: add ZIINA_API_KEY in Vercel › Settings › Environment Variables.");
   if (!(p.cardAmount >= 2)) throw new Error("The card amount is too small for a link.");
@@ -32,8 +34,9 @@ export async function makeCardLink(p: {
     const { error } = await adminClient().from("card_links").select("intl").limit(1);
     if (error) throw new Error(missing0012(error.message) ? NEEDS_0012 : error.message);
   }
-  const back = p.invoiceNo ? `${SITE_URL}/en/invoice/${signRef(p.invoiceNo)}` : `${SITE_URL}/en`;
-  const intent = await ziinaCreate({ amountAed: p.cardAmount, message: p.what, successUrl: `${back}?paid=1`, cancelUrl: back, failureUrl: back });
+  const back = p.returnUrl || (p.invoiceNo ? `${SITE_URL}/en/invoice/${signRef(p.invoiceNo)}` : `${SITE_URL}/en`);
+  const join = back.includes("?") ? "&" : "?";
+  const intent = await ziinaCreate({ amountAed: p.cardAmount, message: p.what, successUrl: `${back}${join}paid=1`, cancelUrl: back, failureUrl: back });
   const { data, error } = await adminClient()
     .from("card_links")
     .insert({

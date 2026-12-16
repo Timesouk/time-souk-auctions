@@ -18,7 +18,7 @@ export default async function BiddersPage({ searchParams }: { searchParams: Prom
       ? query.or(`paddle.eq.${safe},phone.ilike.%${safe}%`)
       : query.or(`full_name.ilike.%${safe}%,email.ilike.%${safe}%,instagram.ilike.%${safe.replace(/^@/, "")}%`);
   }
-  if (sp.filter === "unverified") query = query.is("phone_verified_at", null);
+  if (sp.filter === "unverified") query = query.or("terms_accepted_at.is.null,instagram.is.null,phone.is.null,city.eq.,address.eq.");
   if (sp.filter === "instagram") query = query.not("instagram", "is", null).eq("instagram_confirmed", false);
   const { data: profiles } = await query;
   const ids = (profiles || []).map(p => p.id);
@@ -31,6 +31,7 @@ export default async function BiddersPage({ searchParams }: { searchParams: Prom
   const emailOk = new Set((users?.users || []).filter(u => u.email_confirmed_at).map(u => u.id));
   const rows: BidderRowData[] = (profiles || []).map(p => ({
     id: p.id, paddle: p.paddle, full_name: p.full_name, email: p.email, phone: p.phone, phone_verified: !!p.phone_verified_at, email_verified: emailOk.has(p.id),
+    details: !!(p.full_name && p.instagram && p.phone && p.country && p.city && (p.address || "").trim().length >= 5),
     country: p.country, address: [p.address, p.city].filter(Boolean).join(", "), instagram: p.instagram, instagram_confirmed: p.instagram_confirmed, role: p.role, suspended: p.suspended, terms: !!p.terms_accepted_at,
     created_at: p.created_at, notes: nb.get(p.id)?.notes || "", id_checked: !!nb.get(p.id)?.id_checked,
     wins: (invs || []).filter(i => i.bidder_id === p.id).length, unpaid: (invs || []).filter(i => i.bidder_id === p.id && i.status !== "paid").length
@@ -43,7 +44,7 @@ export default async function BiddersPage({ searchParams }: { searchParams: Prom
           <input name="q" defaultValue={qv} placeholder="Name, email, phone, paddle or @handle" style={{ minWidth: 280 }} />
           <select name="filter" defaultValue={sp.filter || ""}>
             <option value="">Everyone</option>
-            <option value="unverified">Phone not verified</option>
+            <option value="unverified">Details not complete</option>
             <option value="instagram">Instagram handle to confirm</option>
           </select>
           <button className="btn sm" type="submit">Search</button>

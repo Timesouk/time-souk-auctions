@@ -85,6 +85,12 @@ export type MyStatus = {
   role: "bidder" | "staff" | "admin";
   suspended: boolean;
   verified: boolean;
+  /** Name, Instagram, mobile, country, city and address all filled in (0015). */
+  details_complete?: boolean;
+  /** Signs in with a password (0015). */
+  has_password?: boolean;
+  /** Their buyer code in the back office (B0001…); null while staff confirm their Instagram handle (0015). */
+  buyer_code?: string | null;
 };
 
 export type LotPrivate = {

@@ -3,6 +3,9 @@ import { loadOffice } from "@/lib/office/load";
 import { aed, amt } from "@/lib/office/engine";
 import { SetupNeeded } from "@/components/office/bits";
 import { NewBuyer } from "@/components/office/NewBuyer";
+import { SignUpsToMatch, type SignUpRow } from "@/components/office/WebBuyers";
+import { adminClient } from "@/lib/supabase/admin";
+import { IS_PREVIEW } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -23,12 +26,26 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
     ["nophone", "No WhatsApp number", o.customers.filter(c => !c.phone).length],
     ["flagged", "Flagged", o.customers.filter(c => c.flag !== "OK").length]
   ];
+  // website sign-ups whose Instagram handle is another buyer's, waiting for staff (0015)
+  const linked = new Set(o.data.customers.map(c => c.profile_id).filter(Boolean));
+  const { data: profs } = IS_PREVIEW ? { data: [] } : await adminClient()
+    .from("profiles").select("id, full_name, email, phone, instagram, created_at")
+    .eq("role", "bidder").not("terms_accepted_at", "is", null).not("instagram", "is", null)
+    .order("created_at", { ascending: false }).limit(1000);
+  const toMatch: SignUpRow[] = (profs || []).filter(p => !linked.has(p.id)).map(p => {
+    const c = o.data.customers.find(x => !x.demo && (x.instagram || "").toLowerCase() === p.instagram);
+    return {
+      profileId: p.id, created_at: p.created_at, name: p.full_name, email: p.email, phone: p.phone || "", instagram: p.instagram,
+      match: c ? { id: c.id, code: c.code, name: c.full_name, phone: c.phone, email: c.email, linked: !!c.profile_id } : null
+    };
+  });
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {toMatch.length ? <SignUpsToMatch rows={toMatch} /> : null}
       <div className="adm-head">
         <div>
           <h1 className="disp">Buyers</h1>
-          <p className="fine">Everyone who has won a lot, from Instagram or the website. Each has a buyer code (B0001) used on invoices.</p>
+          <p className="fine">Everyone who has won a lot on Instagram or the website, and everyone who registered on the website. Each has a buyer code (B0001) used on invoices.</p>
         </div>
         <form className="inline-form" action="/admin/office/buyers">
           {show ? <input type="hidden" name="show" value={show} /> : null}

@@ -5,6 +5,8 @@ import { updateBidder } from "@/app/(admin)/admin/actions";
 
 export type BidderRowData = {
   id: string; paddle: number; full_name: string; email: string; phone: string | null; phone_verified: boolean; email_verified: boolean;
+  /** Name, Instagram, mobile, country, city and address all filled in. */
+  details: boolean;
   country: string; address: string; instagram: string | null; instagram_confirmed: boolean; role: string; suspended: boolean; terms: boolean; created_at: string;
   notes: string; id_checked: boolean; wins: number; unpaid: number;
 };
@@ -23,7 +25,7 @@ export function BidderRow({ b, canRole }: { b: BidderRowData; canRole: boolean }
         <td style={{ fontSize: 13 }}>{b.email} {b.email_verified ? "✓" : ""}<br /><span className="mono">{b.phone || "no phone"}</span> {b.phone_verified ? "✓" : ""}</td>
         <td>{b.instagram ? `@${b.instagram}` : "—"} {b.instagram ? (b.instagram_confirmed ? <span className="pill ok">confirmed</span> : <span className="pill">unconfirmed</span>) : null}</td>
         <td>
-          {b.suspended ? <span className="pill warn">suspended</span> : b.phone_verified && b.email_verified && b.terms ? <span className="pill ok">verified</span> : <span className="pill st-preview">incomplete</span>}
+          {b.suspended ? <span className="pill warn">suspended</span> : b.details && b.email_verified && b.terms ? <span className="pill ok">ready to bid</span> : <span className="pill st-preview">incomplete</span>}
           {b.role !== "bidder" ? <> <span className="pill st-block">{b.role}</span></> : null}
           {b.id_checked ? <> <span className="pill">ID ✓</span></> : null}
         </td>
