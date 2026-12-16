@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { DepositForm } from "@/components/site/DepositForm";
 import { getMyStatus } from "@/lib/data";
 import { getDict, isLocale } from "@/lib/i18n/dict";
-import { buyerForProfile, cardDeposit, depositInfo, MIN_DEPOSIT } from "@/lib/office/buyer";
+import { buyerForProfile, DEPOSIT_STEP, MAX_DEPOSIT, MIN_DEPOSIT } from "@/lib/office/buyer";
 import { settleCardLink, type CardLinkRow } from "@/lib/office/cards";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -83,8 +83,6 @@ export default async function DepositPage({ params, searchParams }: P) {
 
   // back from Ziina (paid=1 only when the payment went through; a cancelled payment comes back without it)
   const paidNow = sp.card === "1" ? await settleRecent(buyer.id) : 0;
-  const info = await depositInfo();
-  const cost = cardDeposit(1000, me.country || "", info);
 
   return (
     <>
@@ -92,7 +90,7 @@ export default async function DepositPage({ params, searchParams }: P) {
       <section className="wrap sec narrow stack" style={{ gap: 18 }}>
         {sp.card === "1" && sp.paid === "1" ? <p className={paidNow ? "alert ok" : "alert info"}>{paidNow ? d.paidOk(money(paidNow, locale)) : d.paidPending}</p> : null}
         <p className="fine">{t.account.buyerCode}: <b className="mono">{buyer.code}</b></p>
-        <DepositForm locale={locale} code={buyer.code} cardPct={cost.pct} cardOn={ziinaReady()} bank={info.bank} min={MIN_DEPOSIT} />
+        <DepositForm locale={locale} cardOn={ziinaReady()} min={MIN_DEPOSIT} step={DEPOSIT_STEP} max={MAX_DEPOSIT} />
         <div className="row">
           {welcome ? <Link className="btn" href={next}>{d.skip}</Link> : <Link className="btn" href={`/${locale}/account`}>{d.back}</Link>}
         </div>

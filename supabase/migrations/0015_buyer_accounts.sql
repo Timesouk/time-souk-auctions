@@ -233,27 +233,6 @@ end $$;
 
 grant execute on function public.place_bid(uuid, int, text) to authenticated;
 
--- ───────────────────────────── bank transfer deposits the buyer says they sent ─────────────────────────────
-
-create table if not exists public.deposit_notices (
-  id uuid primary key default gen_random_uuid(),
-  profile_id uuid not null references public.profiles(id) on delete cascade,
-  customer_id uuid references public.customers(id) on delete set null,
-  amount numeric(12,2) not null check (amount > 0),
-  reference text not null default '',
-  status text not null default 'open' check (status in ('open', 'recorded', 'dismissed')),
-  ledger_id uuid references public.ledger(id) on delete set null,
-  created_at timestamptz not null default now(),
-  handled_at timestamptz
-);
-create index if not exists deposit_notices_open_idx on public.deposit_notices (status, created_at);
-alter table public.deposit_notices enable row level security;
-drop policy if exists deposit_notices_staff on public.deposit_notices;
-create policy deposit_notices_staff on public.deposit_notices for select using (public.is_staff());
-revoke all on public.deposit_notices from anon, authenticated;
-grant select on public.deposit_notices to authenticated;
-grant all on public.deposit_notices to service_role;
-
 -- ───────────────────────────── everyone already registered ─────────────────────────────
 
 do $$

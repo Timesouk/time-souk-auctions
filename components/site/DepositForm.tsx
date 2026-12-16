@@ -1,83 +1,73 @@
 "use client";
-// The deposit window: pay by card (Ziina) or by bank transfer. Optional.
+// The deposit window: choose an amount (AED 1,000 steps), agree to the deposit policy, pay on Ziina. Optional.
 import { useState } from "react";
 import { getDict } from "@/lib/i18n/dict";
 import { money } from "@/lib/format";
-import { noteBankDeposit, startCardDeposit } from "@/app/(site)/[locale]/account/actions";
+import { startCardDeposit } from "@/app/(site)/[locale]/account/actions";
 import type { Locale } from "@/lib/types";
 
-export function DepositForm({ locale, code, cardPct, cardOn, bank, min }: {
-  locale: Locale;
-  code: string;
-  /** The card fee this buyer pays, in % (international outside the UAE). */
-  cardPct: number;
-  cardOn: boolean;
-  bank: { name: string; account: string; iban: string; swift: string; holder: string } | null;
-  min: number;
-}) {
+export function DepositForm({ locale, cardOn, min, step, max }: { locale: Locale; cardOn: boolean; min: number; step: number; max: number }) {
   const t = getDict(locale);
   const d = t.dep;
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(min * 5);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const n = Math.round(Number(amount.replace(/[^\d.]/g, "")) || 0);
-  const fee = Math.round(n * cardPct) / 100;
-  const valid = n >= min;
+  const [msg, setMsg] = useState("");
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / step) * step));
 
-  async function card() {
-    setMsg(null);
-    if (!valid) return setMsg({ ok: false, text: d.badAmount(money(min, locale)) });
+  async function pay() {
+    setMsg("");
+    if (!agree) return setMsg(d.agreeRequired);
     setBusy(true);
-    const r = await startCardDeposit(locale, String(n)).catch(() => ({ ok: false, message: t.bid.errors.generic, url: "" }));
+    const r = await startCardDeposit(locale, String(amount), agree).catch(() => ({ ok: false, message: t.bid.errors.generic, url: "" }));
     if (r.ok && r.url) {
       window.location.href = r.url;
       return;
     }
     setBusy(false);
-    setMsg({ ok: false, text: r.message });
-  }
-
-  async function bankSent() {
-    setMsg(null);
-    if (!valid) return setMsg({ ok: false, text: d.badAmount(money(min, locale)) });
-    setBusy(true);
-    const r = await noteBankDeposit(locale, String(n)).catch(() => ({ ok: false, message: t.bid.errors.generic }));
-    setBusy(false);
-    setMsg({ ok: r.ok, text: r.message });
-    if (r.ok) setAmount("");
+    setMsg(r.message);
   }
 
   return (
     <div className="stack" style={{ gap: 18 }}>
-      <label className="field">{d.amount}
-        <input className="input num" inputMode="numeric" value={amount} onChange={e => { setAmount(e.target.value); setMsg(null); }} placeholder={String(min * 10)} />
-        <span className="fine">{d.min(money(min, locale))}</span>
-      </label>
-
-      <div className="panel-card stack" style={{ gap: 10 }}>
-        <h2 className="h3">{d.byCard}</h2>
-        {cardOn ? (
-          <>
-            <p className="fine">{d.cardNote(String(cardPct))}{valid ? ` ${d.cardTotal(money(n, locale), money(fee, locale), money(n + fee, locale))}` : ""}</p>
-            <div><button className="btn pri lg" type="button" disabled={busy} onClick={card}>{d.payCard}</button></div>
-          </>
-        ) : <p className="fine">{d.cardOff}</p>}
+      <div className="stack" style={{ gap: 8 }}>
+        <span className="k">{d.amount}</span>
+        <div className="stepper-amt">
+          <button type="button" className="btn" aria-label={d.less} disabled={busy || amount <= min} onClick={() => { setTyped(null); setAmount(a => clamp(a - step)); }}>−</button>
+          <input
+            className="input num"
+            inputMode="numeric"
+            aria-label={d.amount}
+            value={typed ?? money(amount, locale)}
+            onFocus={() => setTyped(String(amount))}
+            onChange={e => setTyped(e.target.value.replace(/[^\d]/g, ""))}
+            onBlur={() => { setAmount(clamp(Number(typed) || min)); setTyped(null); }}
+          />
+          <button type="button" className="btn" aria-label={d.more} disabled={busy || amount >= max} onClick={() => { setTyped(null); setAmount(a => clamp(a + step)); }}>+</button>
+        </div>
+        <span className="fine">{d.steps(money(min, locale))}</span>
       </div>
 
-      <div className="panel-card stack" style={{ gap: 10 }}>
-        <h2 className="h3">{d.byBank}</h2>
-        {bank ? (
-          <>
-            <p className="fine">{d.bankNote}</p>
-            <div className="bankbox" dir="ltr">
-              {[bank.holder, bank.name, bank.account ? `Account ${bank.account}` : "", bank.iban ? `IBAN ${bank.iban}` : "", bank.swift ? `SWIFT ${bank.swift}` : "", `Reference: ${code}`].filter(Boolean).join("\n")}
-            </div>
-            <div><button className="btn" type="button" disabled={busy} onClick={bankSent}>{d.sentBank}</button></div>
-          </>
-        ) : <p className="fine">{d.bankMissing}</p>}
-      </div>
+      <section className="stack" style={{ gap: 8 }}>
+        <h2 className="h3">{d.policyTitle}</h2>
+        <ul className="policy">
+          {d.policy.map(line => <li key={line}>{line}</li>)}
+        </ul>
+        <label className="check">
+          <input type="checkbox" checked={agree} onChange={e => { setAgree(e.target.checked); setMsg(""); }} />
+          <span>{d.agree}</span>
+        </label>
+      </section>
 
-      {msg ? <p className={msg.ok ? "alert ok" : "alert"} role="status">{msg.text}</p> : null}
+      {cardOn ? (
+        <div className="stack" style={{ gap: 8 }}>
+          <div><button className="btn pri lg" type="button" disabled={busy} onClick={pay}>{d.payCard(money(amount, locale))}</button></div>
+          <p className="fine">{d.cardNote}</p>
+        </div>
+      ) : <p className="alert info">{d.cardOff}</p>}
+
+      {msg ? <p className="alert" role="alert">{msg}</p> : null}
     </div>
   );
 }

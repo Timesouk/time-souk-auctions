@@ -517,11 +517,10 @@ export async function createCardLink(input: {
     if (!c) return bad("Choose the buyer.");
     if (c.demo) return bad(NO_DEMO_CARDS);
     if (!amt || amt <= 0) return bad("Type the deposit amount.");
-    const intl = cardIntl(scope, c.country);
-    const card = r2(amt * (1 + cardRate(s, intl)));
-    const link = await makeCardLink({ kind: "Deposit", invoiceNo: "", lotKey: "", customerId: c.id, name: c.full_name || c.code, amount: amt, cardAmount: card, expiresAt: null, what: `Deposit, buyer ${c.code}`, intl });
+    // deposits carry no card fee: the buyer pays exactly the deposit
+    const link = await makeCardLink({ kind: "Deposit", invoiceNo: "", lotKey: "", customerId: c.id, name: c.full_name || c.code, amount: amt, cardAmount: amt, expiresAt: null, what: `Deposit, buyer ${c.code}` });
     refresh();
-    return ok(made(intl, card), link.url);
+    return ok(`Deposit link for AED ${amt.toLocaleString("en-US")} made (no fee).`, link.url);
   });
 }
 

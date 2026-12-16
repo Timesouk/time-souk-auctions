@@ -5,8 +5,6 @@ import { langCode } from "@/lib/office/messages";
 import { SetupNeeded } from "@/components/office/bits";
 import { DeleteEntry, EntryForm } from "@/components/office/forms";
 import { getStaff } from "@/lib/staff";
-import { DepositNotices, type NoticeRow } from "@/components/office/WebBuyers";
-import { adminClient } from "@/lib/supabase/admin";
 import { IS_PREVIEW } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -31,12 +29,7 @@ export default async function OfficePayments({ searchParams }: { searchParams: P
   const consignors = o.data.sellers.filter(x => x.kind !== "own").map(x => ({ id: x.id, label: `${x.code} · ${x.name}${x.demo ? " (demo)" : ""}` }));
   // totals leave out the demo (training) auction
   const sum = (k: string) => o.ledger.filter(e => e.kind === k && !e.demo).reduce((t, e) => t + e.amount, 0);
-  // bank-transfer deposits buyers told us about on the website (0015)
-  const { data: notes } = IS_PREVIEW ? { data: [] } : await adminClient().from("deposit_notices").select("id, created_at, amount, customer_id").eq("status", "open").order("created_at");
-  const notices: NoticeRow[] = (notes || []).map(n => {
-    const c = o.data.customers.find(x => x.id === n.customer_id);
-    return { id: n.id, created_at: n.created_at, amount: Number(n.amount), code: c?.code || "?", name: c?.full_name || "", instagram: c?.instagram || null, phone: c?.phone || "" };
-  });
+
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="adm-head">
@@ -51,8 +44,6 @@ export default async function OfficePayments({ searchParams }: { searchParams: P
         <div><span className="k">Refunds</span><b>{aed(sum("Refund"))}</b></div>
         <div><span className="k">Refunds to make</span><b className={o.refunds.length ? "warn-ink" : undefined}>{aed(o.refunds.reduce((t, r) => t + r.amount, 0))}</b></div>
       </div>
-
-      {notices.length ? <DepositNotices rows={notices} /> : null}
 
       <details className="panel-card">
         <summary><strong>Record a payment</strong> <span className="fine">(quicker from the invoice&apos;s page)</span></summary>

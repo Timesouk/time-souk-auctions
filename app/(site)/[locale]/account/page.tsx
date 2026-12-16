@@ -214,7 +214,7 @@ export default async function AccountPage({ params, searchParams }: P) {
                 <div><span className="k">{ac.depositHeld}</span><b>{money(records.held, locale)}</b></div>
                 {records.used > 0.005 ? <div><span className="k">{ac.depositUsed}</span><b>{money(records.used, locale)}</b></div> : null}
               </div>
-              <p className="fine">{ac.depositNote}</p>
+              <p className="fine">{ac.depositNote} <Link href={`/${locale}/terms`}>{ac.policyLink}</Link></p>
               <div><Link className="btn pri" href={`/${locale}/account/deposit`}>{ac.addDeposit}</Link></div>
               {records.deposits.length ? (
                 <div className="tbl-wrap">
@@ -223,7 +223,7 @@ export default async function AccountPage({ params, searchParams }: P) {
                       {records.deposits.map(e => (
                         <tr key={e.id}>
                           <td>{dateShort(e.entry_date, locale)}</td>
-                          <td className="fine">{e.method}</td>
+                          <td className="fine">{/ziina|card/i.test(e.method) ? "Card (Ziina)" : e.method}</td>
                           <td className="n">{money(e.amount - e.cardFee, locale)}</td>
                         </tr>
                       ))}
