@@ -944,3 +944,56 @@ test("0010: fee scales can be run again; the standard scale defaults to none, a 
   assert.deepEqual((await one("select fee_scale from sellers where id = $1", [s.id])).fee_scale, scale);
   await db.query("delete from sellers where id = $1", [s.id]);
 });
+
+test("0016: private inventory can be run again; nobody reads it from a browser; the owner is set from the SQL editor only", async () => {
+  const sql = readFileSync(new URL("0016_private_inventory.sql", migrationsDir), "utf8");
+  await db.exec(sql);
+  await db.exec(sql);
+  assert.equal((await one("select count(*)::int n from inv_settings")).n, 1);
+  await expectError(db.query("insert into inv_settings (id) values (2)"), "new row for relation \"inv_settings\" violates check constraint");
+
+  // owner by email; an unknown email says so
+  assert.match((await one("select inventory_owner('nobody@test.ae') r")).r, /^No account with the email/);
+  assert.match((await one("select inventory_owner('A@Test.ae') r")).r, /^Inventory owner: /);
+  assert.equal((await one("select owner_id from inv_settings")).owner_id, A.id);
+  // the same owner keeps the password; a new owner chooses their own and old unlocked browsers stop working
+  await db.query("update inv_settings set password_hash = 'scrypt$x'");
+  await db.query("insert into inv_sessions (token_hash, owner_id, expires_at) values ('t1', $1, now() + interval '1 hour')", [A.id]);
+  await db.query("select inventory_owner('a@test.ae')");
+  assert.equal((await one("select password_hash from inv_settings")).password_hash, "scrypt$x");
+  assert.equal((await one("select count(*)::int n from inv_sessions")).n, 1);
+  await db.query("select inventory_owner('b@test.ae')");
+  assert.equal((await one("select password_hash from inv_settings")).password_hash, null);
+  assert.equal((await one("select count(*)::int n from inv_sessions")).n, 0);
+  await db.query("update inv_settings set password_hash = 'scrypt$y', failed = 3");
+  assert.match((await one("select inventory_reset_password() r")).r, /^Inventory password cleared/);
+  const st = await one("select password_hash, failed from inv_settings");
+  assert.deepEqual([st.password_hash, st.failed], [null, 0]);
+
+  // records: kinds, amounts, people in use can't be deleted
+  const inv = (await one("insert into inv_people (name, kind, share_pct) values ('Investor One', 'investor', 50) returning id")).id;
+  await expectError(db.query("insert into inv_people (name, kind) values ('investor one', 'investor')"), "duplicate key value");
+  await db.query("insert into inv_people (name, kind) values ('Investor One', 'other')");
+  const w = (await one("insert into inv_items (code, watch, cost, investor_id, investor_amount, investor_pct) values ('W9001', 'Rolex test', 20000, $1, 20000, 50) returning id", [inv])).id;
+  await db.query("insert into inv_money (kind, person_id, item_id, amount) values ('dividend', $1, $2, 500)", [inv, w]);
+  await expectError(db.query("insert into inv_money (kind, person_id, amount) values ('gift', $1, 5)", [inv]), "new row for relation \"inv_money\" violates check constraint");
+  await expectError(db.query("insert into inv_money (kind, person_id, amount) values ('lent', $1, 0)", [inv]), "new row for relation \"inv_money\" violates check constraint");
+  await expectError(db.query("delete from inv_people where id = $1", [inv]), "update or delete on table \"inv_people\" violates");
+
+  // staff, bidders and visitors see nothing and can't run the owner functions
+  for (const [uid, role] of [[S.id, "authenticated"], [A.id, "authenticated"], ["", "anon"]]) {
+    await db.query("select set_config('test.uid', $1, false)", [uid]);
+    await db.exec(`set role ${role}`);
+    try {
+      for (const t of ["inv_settings", "inv_sessions", "inv_people", "inv_items", "inv_money"]) {
+        await expectError(db.query(`select * from ${t}`), "permission denied");
+      }
+      await expectError(db.query("select inventory_owner('staff@test.ae')"), "permission denied");
+      await expectError(db.query("select inventory_reset_password()"), "permission denied");
+    } finally {
+      await db.exec("reset role");
+      await db.query("select set_config('test.uid', '', false)");
+    }
+  }
+  await db.exec("delete from inv_money; delete from inv_items; delete from inv_people; update inv_settings set owner_id = null");
+});

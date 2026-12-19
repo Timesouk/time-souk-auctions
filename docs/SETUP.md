@@ -55,9 +55,10 @@ These involve approvals by other companies. Start them now and carry on with the
    Then `supabase/migrations/0013_intl_delivery.sql` (AED 150 delivery added to international orders). Run it **after** 0012.
    Then `supabase/migrations/0014_private_sales.sql` (private sales: invoices for watches sold outside the auctions). Run it **after** 0013.
    Then `supabase/migrations/0015_buyer_accounts.sql` (buyer accounts: required details, passwords, every website account a buyer in the back office, fee-free card deposits from the website). Run it **after** 0014.
+   Then `supabase/migrations/0016_private_inventory.sql` (your private, password-locked Inventory: see 13.7). Run it **after** 0015.
 4. Check **Table Editor**: you should see tables such as `auctions`, `lots`, `bids`, `invoices`, `profiles`.
 
-> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0015 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
+> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0016 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
 
 ### 1.3 Copy the API keys into Vercel later
 You'll need these three values in Part 3. Find them in **Project Settings → API Keys** (and **Project Settings → Data API** for the URL):
@@ -394,7 +395,9 @@ Bidders can bid **any amount** above the current bid (the quick buttons and max 
 | Problem | Fix |
 |---|---|
 | Site still shows sample watches | Supabase variables missing, or you didn't redeploy after adding them. |
-| Site shows an error after connecting Supabase | Check all fifteen database files ran, in order: `0001` to `0015` (Part 1.2). |
+| Site shows an error after connecting Supabase | Check all sixteen database files ran, in order: `0001` to `0016` (Part 1.2). |
+| No **Inventory** in the menu | Only its owner sees it. Run `0016_private_inventory.sql`, then `select public.inventory_owner('your sign-in email');` in the SQL Editor (13.7), and reload. |
+| Forgot the inventory password | SQL Editor: `select public.inventory_reset_password();` then open Inventory and choose a new one. Your records stay. |
 | A buyer forgot their password | On **Sign in** they press **Sign in with an email code**, then choose a new password in **My account**. |
 | A sign-up isn't under Buyers | Their Instagram handle belongs to a buyer you already have, with a different email and WhatsApp number. **Buyers › Website sign-ups to match**: check with them on Instagram, then **Link** if it's the same person. |
 | Can't change the timer on a lot | Its timer is running. Sudden death: stop it, or let it end and Reopen. |
@@ -424,14 +427,14 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 
 ### 13.0 Finding your way around
 
-- **The sidebar** lists every page in the order a week runs: **Home** and **Private sales** (outside the auctions, see 13.5); **Before the sale** (Intake, Consignment requests, Auctions & lots, Run sheet); **Sale day** (Live console, Lots & results, Sold slips); **After the sale** (Invoices, Payments, Card links, Website winners, Dispatch); **Sellers** (Sellers, Pay sellers, Statements); **Buyers** (Buyers, Website bidders); **Reports** (Auction summary, Accounting, Messages sent); **Setup** (Back office settings, Website settings, Staff, Import workbook). The page you're on is yellow. On a phone, the menu button at the top left opens it.
+- **The sidebar** lists every page in the order a week runs: **Home** and **Private sales** (outside the auctions, see 13.5); **Only you › Inventory** (its owner only, see 13.7); **Before the sale** (Intake, Consignment requests, Auctions & lots, Run sheet); **Sale day** (Live console, Lots & results, Sold slips); **After the sale** (Invoices, Payments, Card links, Website winners, Dispatch); **Sellers** (Sellers, Pay sellers, Statements); **Buyers** (Buyers, Website bidders); **Reports** (Auction summary, Accounting, Messages sent); **Setup** (Back office settings, Website settings, Staff, Import workbook). The page you're on is yellow. On a phone, the menu button at the top left opens it.
 - **Home** shows the chosen auction stage by stage, left to right: Intake, Catalogue, Live sale, Results, Invoices, Payments, Dispatch, Pay sellers. Done stages have a tick; the next one to work on is yellow; red means something needs a look (a lot without a buyer, an overdue invoice). Click a stage to open its page. Under it: **Needs you now** for that auction, its money, and **Still open from any auction** so nothing from an earlier week is forgotten.
 - **Quick search:** press **Ctrl K** (⌘K on a Mac), or **/**, or click *Search or jump to…* at the top of the sidebar. Type a few letters of a page or a task (*pay sellers*, *print invoices*, *record payment*) and press Enter. Typing a name, handle or watch also offers **Buyers matching…** and **Lots matching…**.
 - **Choosing the auction:** pages that show one auction have an **Auction** button at the top right; click it and pick another. The choice is remembered as you move between pages.
 
 ### 13.1 Once
 
-1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql`, `0014_private_sales.sql` and `0015_buyer_accounts.sql` (Part 1.2) if you haven't.
+1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql`, `0014_private_sales.sql`, `0015_buyer_accounts.sql` and `0016_private_inventory.sql` (Part 1.2) if you haven't.
 2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery charges (UAE, and the standard international one), the cash on delivery charge, the card fees (UAE buyers, and international buyers), the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
 3. **Import workbook** (admin): save the workbook in Excel, then choose the `.xlsm` file. The page shows what's in it and what the invoices add up to per auction: compare with the Auctions sheet in Excel, then press **Import into the back office**. Auctions not yet on the website arrive as **Instagram only** (real auctions, not shown on the website). The Ziina key on the workbook's Settings sheet is never read. You can import again later with a newer copy: records are matched and updated, not doubled.
 4. Card links: the back office uses the website's Ziina key (`ZIINA_API_KEY`, Part 5.1). Without it, paste links made in the Ziina app on each invoice's page.
@@ -536,6 +539,41 @@ Needs `0015_buyer_accounts.sql`.
 - **My account** shows their purchases from every auction (Instagram or website) and private sales, with a link to each invoice, plus their deposit and deposit history.
 - **Deposits:** from AED 1,000, in steps of AED 1,000 (− and + buttons), paid by card on Ziina with **no fees**. They tick the deposit policy first (also section 7 of the bidding terms): no fees; it goes towards the watches they win; fully refundable if they buy nothing; forfeited if they win and don't complete the purchase. When Ziina confirms the payment it's recorded by itself (method *Card deposit (Ziina, no fee)*), shows in their account, on **Payments** and on their buyer page, and comes off their next invoice. Nothing to do by hand. Refunds are recorded on the buyer's page as before.
 - **Passwords:** they sign in with email and password. Forgotten: **Sign in with an email code**, then **My account › Password**.
+
+### 13.7 Your private inventory (only you)
+
+Your own watches, investors' money, partners' money and who owes you, on one page that nobody else can open: not staff, not other admins. Needs `0016_private_inventory.sql`. It's separate from the back office: nothing in it shows on any other page, and auction results don't change it.
+
+**Once**
+
+1. Run `0016_private_inventory.sql` (Part 1.2).
+2. Make yourself its owner. In **SQL Editor → New query**, with the email you sign in to the admin with:
+   ```sql
+   select public.inventory_owner('you@yourdomain.com');
+   ```
+   It answers *Inventory owner: your name*. Reload the admin: **Inventory** appears in the menu under **Only you**, for you alone.
+3. Open it and choose the **inventory password**: a second password, different from your sign-in password. Keep it in your password manager.
+
+**The lock.** The page asks for the inventory password each time, and locks itself after 30 minutes without use (12 hours at most); **Lock now** locks it straight away. Five wrong tries lock it for 15 minutes. Anyone else who opens the address gets *page not found*. Forgot it: `select public.inventory_reset_password();` in the SQL Editor, then choose a new one (your records stay). **Change inventory password** is at the bottom of the page.
+
+**At a glance** (top of the page): **In stock** (at cost), **Sold** (and the profit), **Owed to you**, **Investors' money with you** (with the total taken from investors and dividends paid), **Partners took out**, and **Yours**: what you have (stock at cost + owed to you + cash and bank) less what's the investors' (their money with you + their profit not paid yet). Click a figure to jump to its list. Below: **What's yours** worked out line by line, then **In stock**, **Sold** (all time, this year, this month or last month), **Owed to you**, **Investors**, **Partners**, **Money history** and **People**.
+
+**Typing things in** (the four buttons at the top)
+
+| Happened | Button | What to type |
+|---|---|---|
+| You bought a watch | **+ Watch bought** | The watch and what it cost (the rest is optional). It gets the next number, W0001, W0002… If an investor's money bought it: **An investor's**, their name, how much of it is their money (empty = all of it) and their share of the profit. Tick *their money was already with me* when it's money from an earlier watch rolled into this one. |
+| A watch sold | **Watch sold** (or **Sold** on its line) | What it sold for. If they haven't paid it all, what you received so far and who bought it: the rest shows under **Owed to you**. |
+| Investor's or partner's money, a dividend, a loan | **Money in / out** | Choose what happened, the name, the amount. *Investor put money in* (pooled money), *Dividend paid to an investor*, *Investor's money given back*, *Partner put money in*, *Partner took money out*, *Someone owes me* (a loan, or anything they owe you), *Someone paid me back*. |
+| Bank and cash | **Cash & bank** | What's in each account today. Until you update it, money typed on this page is added or taken off by itself; expenses aren't, so update it now and then. |
+
+New names are added as you type them (**People** at the bottom to rename them, or give an investor their usual profit share).
+
+**Investors on a particular watch.** When it sells, its line under **Sold** shows their share, and a blue note at the top says their profit isn't paid yet. **Pay or keep for them**: pay their profit (or keep it with you as more of their money), and give back their money from the watch, or leave it with you for the next one (it shows as **Free** on their line under **Investors**). A loss is shared the same way: their share of it comes off what's theirs.
+
+**Mistakes.** **Edit** on a watch's line changes it (or **Delete watch**); **Edit sale → Not sold: back in stock** undoes a sale; **Delete** removes a money entry.
+
+**Downloads.** **Download watches** and **Download money history** at the bottom give CSV files that open in Excel.
 
 ## Updating the site later
 

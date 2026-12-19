@@ -31,6 +31,10 @@
     "../../lib/office/seller-account.ts",
     "../../lib/office/invoice-filter.ts",
     "../../lib/office/delivery.ts",
-    "../../lib/office/fees.ts"
+    "../../lib/office/fees.ts",
+    "../../lib/inventory/calc.ts",
+    "../../lib/inventory/types.ts",
+    "../../lib/inventory/sample.ts",
+    "../../lib/inventory/password.ts"
   ]
 }

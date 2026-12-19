@@ -2,7 +2,7 @@
 // Quick search (Ctrl K / ⌘K): type a few letters to jump to any page, start a common task, or find a buyer or lot.
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NAV, hrefFor } from "@/lib/admin-nav";
+import { NAV, canSee, hrefFor } from "@/lib/admin-nav";
 
 type Item = { id: string; group: string; label: string; hint?: string; href: string; words: string };
 
@@ -29,7 +29,7 @@ function tasks(auction: string | null, isAdmin: boolean): Item[] {
     .map((t, i) => ({ id: `t${i}`, group: "Do", label: t.label, hint: t.hint, href: t.href, words: `${t.label} ${t.hint || ""} ${t.words || ""}`.toLowerCase() }));
 }
 
-export function QuickSearch({ open, onClose, isAdmin, auction }: { open: boolean; onClose: () => void; isAdmin: boolean; auction: string | null }) {
+export function QuickSearch({ open, onClose, isAdmin, isOwner = false, auction }: { open: boolean; onClose: () => void; isAdmin: boolean; isOwner?: boolean; auction: string | null }) {
   const router = useRouter();
   const dlg = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -51,10 +51,10 @@ export function QuickSearch({ open, onClose, isAdmin, auction }: { open: boolean
     () =>
       NAV.flatMap(g =>
         g.links
-          .filter(l => isAdmin || !l.admin)
+          .filter(l => canSee(l, isAdmin, isOwner))
           .map(l => ({ id: l.href, group: "Go to", label: l.label, hint: g.label || undefined, href: hrefFor(l, auction), words: `${l.label} ${g.label || ""} ${l.keywords || ""}`.toLowerCase() }))
       ),
-    [isAdmin, auction]
+    [isAdmin, isOwner, auction]
   );
   const todo = useMemo(() => tasks(auction, isAdmin), [auction, isAdmin]);
 
