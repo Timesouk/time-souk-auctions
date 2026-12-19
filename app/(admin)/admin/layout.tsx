@@ -12,6 +12,7 @@ import { StaffSignIn } from "@/components/admin/Staff";
 import { serverClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/Logo";
 import { getStaff } from "@/lib/staff";
+import { isInventoryOwner } from "@/lib/inventory/access";
 import { IS_PREVIEW } from "@/lib/env";
 
 export const metadata: Metadata = { title: "Back office · The Time Souk", robots: { index: false, follow: false } };
@@ -20,6 +21,8 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const staff = IS_PREVIEW ? null : await getStaff();
   const allowed = IS_PREVIEW || !!staff;
+  // the private Inventory link shows only to its owner
+  const isOwner = allowed ? await isInventoryOwner(staff?.id) : false;
   // Signed in, but not as staff (e.g. a bidder account): say so on the sign-in box.
   let other: string | null = null;
   if (!allowed) {
@@ -34,7 +37,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {allowed ? (
           <div className="adm bo">
             <Suspense fallback={<aside className="bo-side no-print" />}>
-              <Chrome isAdmin={IS_PREVIEW || staff?.role === "admin"} who={who} canSignOut={!!staff} />
+              <Chrome isAdmin={IS_PREVIEW || staff?.role === "admin"} isOwner={isOwner} who={who} canSignOut={!!staff} />
             </Suspense>
             <div className="bo-main">
               {IS_PREVIEW ? <p className="bo-sample no-print">Sample data for a preview. Nothing you type is saved.</p> : null}

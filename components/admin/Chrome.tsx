@@ -4,18 +4,18 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
-import { NAV, currentLink, hrefFor, navLinks } from "@/lib/admin-nav";
+import { NAV, canSee, currentLink, hrefFor, navLinks } from "@/lib/admin-nav";
 import { QuickSearch } from "./QuickSearch";
 import { AdminSignOut } from "./ui";
 
-export function Chrome({ isAdmin, who, canSignOut }: { isAdmin: boolean; who: string; canSignOut: boolean }) {
+export function Chrome({ isAdmin, isOwner = false, who, canSignOut }: { isAdmin: boolean; isOwner?: boolean; who: string; canSignOut: boolean }) {
   const path = usePathname() || "";
   const sp = useSearchParams();
   const auction = sp.get("a");
   const [menu, setMenu] = useState(false);
   const [search, setSearch] = useState(false);
   const [mac, setMac] = useState(false);
-  const here = currentLink(path, navLinks(isAdmin));
+  const here = currentLink(path, navLinks(isAdmin, isOwner));
 
   // a page change closes the drawer
   useEffect(() => setMenu(false), [path]);
@@ -70,7 +70,7 @@ export function Chrome({ isAdmin, who, canSignOut }: { isAdmin: boolean; who: st
         </button>
         <nav className="bo-nav" aria-label="Admin">
           {NAV.map(g => {
-            const links = g.links.filter(l => isAdmin || !l.admin);
+            const links = g.links.filter(l => canSee(l, isAdmin, isOwner));
             if (!links.length) return null;
             return (
               <div key={g.label || "top"} className="bo-group">
@@ -94,7 +94,7 @@ export function Chrome({ isAdmin, who, canSignOut }: { isAdmin: boolean; who: st
       </aside>
       {menu ? <div className="bo-scrim no-print" onClick={() => setMenu(false)} aria-hidden="true" /> : null}
 
-      <QuickSearch open={search} onClose={() => setSearch(false)} isAdmin={isAdmin} auction={auction} />
+      <QuickSearch open={search} onClose={() => setSearch(false)} isAdmin={isAdmin} isOwner={isOwner} auction={auction} />
     </>
   );
 }

@@ -6,6 +6,8 @@ export type NavLink = {
   label: string;
   /** Only admins see it. */
   admin?: boolean;
+  /** Only the inventory's owner sees it (not other admins). */
+  owner?: boolean;
   /** The page shows one auction, so the chosen auction (?a=) carries over. */
   perAuction?: boolean;
   /** Other words quick search should match. */
@@ -23,6 +25,10 @@ export const NAV: NavGroup[] = [
       { href: "/admin/office", label: "Home", perAuction: true, exact: true, keywords: "overview dashboard this week to do" },
       { href: "/admin/office/private", label: "Private sales", keywords: "outside auction direct sale sell privately invoice ps" }
     ]
+  },
+  {
+    label: "Only you",
+    links: [{ href: "/admin/inventory", label: "Inventory", owner: true, keywords: "my stock investors partners dividends owed private password" }]
   },
   {
     label: "Before the sale",
@@ -85,9 +91,14 @@ export const NAV: NavGroup[] = [
   }
 ];
 
+/** Can this person see the link? */
+export function canSee(l: NavLink, isAdmin: boolean, isOwner = false) {
+  return l.owner ? isOwner : isAdmin || !l.admin;
+}
+
 /** Every link the person can see. */
-export function navLinks(isAdmin: boolean): NavLink[] {
-  return NAV.flatMap(g => g.links).filter(l => isAdmin || !l.admin);
+export function navLinks(isAdmin: boolean, isOwner = false): NavLink[] {
+  return NAV.flatMap(g => g.links).filter(l => canSee(l, isAdmin, isOwner));
 }
 
 /** The link for the page you're on: the longest one the path starts with. */
