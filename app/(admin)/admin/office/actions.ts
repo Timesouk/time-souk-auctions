@@ -5,8 +5,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff, type Staff } from "@/lib/staff";
 import { IS_PREVIEW } from "@/lib/env";
 import { normIg, toE164 } from "@/lib/format";
-import { compute, findCustomer, nextCustomerCode, invoiceNo, pad2, planTrays, type TrayLot } from "@/lib/office/engine";
-import { fetchAll, loadOfficeData } from "@/lib/office/load";
+import { byHandle, compute, findCustomer, nextCustomerCode, invoiceNo, pad2, planTrays, type TrayLot } from "@/lib/office/engine";
+import { attachAliases, fetchAll, loadOfficeData } from "@/lib/office/load";
 import { DELIVERY_STATUSES, DIRECT, EXCEPTIONS, PAY_METHODS, type Customer } from "@/lib/office/types";
 import type { ImportPlan } from "@/lib/office/import";
 import type { Result } from "../actions";
@@ -88,6 +88,11 @@ export async function saveCustomer(input: CustomerInput) {
       const { data: same } = await db.from("customers").select("id, code").eq("instagram", ig).limit(2);
       const other = (same || []).find(x => x.id !== input.id);
       if (other) return bad(`@${ig} is already buyer ${other.code}.`);
+      const { data: al, error: alErr } = await db.from("customer_aliases").select("customer_id, customers(code)").eq("handle", ig).maybeSingle();
+      if (!alErr && al && al.customer_id !== input.id) {
+        const code = (Array.isArray(al.customers) ? al.customers[0] : al.customers as { code: string } | null)?.code || "another buyer";
+        return bad(`@${ig} is one of ${code}'s other Instagram handles.`);
+      }
     }
     if (input.id) {
       const { error } = await db.from("customers").update(row).eq("id", input.id);
@@ -124,6 +129,114 @@ export async function deleteCustomer(id: string) {
   }, true);
 }
 
+// ───────────────────────────── other Instagram handles (0018) ─────────────────────────────
+
+const NEEDS_0018 = "Run supabase/migrations/0018_buyer_aliases.sql in the Supabase SQL Editor first.";
+
+/**
+ * Another Instagram handle of the same buyer: wins typed or bid under it go on this buyer's invoice. If the handle is
+ * already a buyer of its own, nothing changes: the message says so, with `id` set to that buyer, so staff can merge them.
+ */
+export async function addBuyerAlias(customerId: string, handleRaw: string) {
+  return guard(async () => {
+    const raw = String(handleRaw || "").trim();
+    const db = adminClient();
+    const { data: c } = await db.from("customers").select("id, code, instagram, demo").eq("id", customerId).maybeSingle();
+    if (!c) return bad("That buyer isn't there any more.");
+    // a buyer code: the same person as that buyer, to merge
+    if (/^[A-Z]{1,2}\d{3,}$/i.test(raw)) {
+      const { data: b } = await db.from("customers").select("id, code, full_name, demo").eq("code", raw.toUpperCase()).maybeSingle();
+      if (!b) return bad(`There's no buyer ${raw.toUpperCase()}.`);
+      if (b.id === customerId) return bad(`That's ${c.code} itself.`);
+      if (!!b.demo !== !!c.demo) return bad(`${b.code} is ${b.demo ? "a demo" : "a real"} buyer.`);
+      return { ok: false, message: `That's buyer ${b.code}${b.full_name ? ` (${b.full_name})` : ""}. If it's the same person, merge ${b.code} into ${c.code}.`, id: b.id };
+    }
+    const h = normIg(raw);
+    if (!h) return bad("Type the other Instagram handle.");
+    if (normIg(c.instagram) === h) return bad(`@${h} is already ${c.code}'s handle.`);
+    const { data: owners } = await db.from("customers").select("id, code, full_name, demo").eq("instagram", h).limit(2);
+    const owner = (owners || []).find(x => x.id !== customerId);
+    if (owner) {
+      if (!!owner.demo !== !!c.demo) return bad(`@${h} is ${owner.demo ? "a demo" : "a real"} buyer (${owner.code}).`);
+      return { ok: false, message: `@${h} is already buyer ${owner.code}${owner.full_name ? ` (${owner.full_name})` : ""}. If it's the same person, merge ${owner.code} into ${c.code}.`, id: owner.id };
+    }
+    const { data: had, error: e0 } = await db.from("customer_aliases").select("customer_id, customers(code)").eq("handle", h).maybeSingle();
+    if (e0) return bad(/customer_aliases/.test(e0.message) ? NEEDS_0018 : e0.message);
+    if (had) {
+      if (had.customer_id === customerId) return bad(`@${h} is already one of ${c.code}'s handles.`);
+      const code = (Array.isArray(had.customers) ? had.customers[0] : (had.customers as { code: string } | null))?.code || "another buyer";
+      return bad(`@${h} is already one of ${code}'s other handles. Remove it there first.`);
+    }
+    const { error } = await db.from("customer_aliases").insert({ handle: h, customer_id: customerId });
+    if (error) return bad(/alias_is_a_buyer/.test(error.message) ? `@${h} is already a buyer of its own.` : error.message);
+    refresh();
+    return ok(`@${h} added. Wins under @${h} now go on ${c.code}'s invoice. Lots already won under it by another buyer stay with that buyer.`);
+  });
+}
+
+export async function removeBuyerAlias(customerId: string, handle: string) {
+  return guard(async () => {
+    const h = normIg(handle);
+    if (!h) return bad("Which handle?");
+    const { error } = await adminClient().from("customer_aliases").delete().eq("handle", h).eq("customer_id", customerId);
+    if (error) return bad(error.message);
+    refresh();
+    return ok(`@${h} removed. Lots already won under it stay with this buyer; new wins under it make a new buyer.`);
+  });
+}
+
+/** The same person as two buyers: everything of `dupId` goes to `keepId` (admin only). */
+export async function mergeBuyers(keepId: string, dupId: string) {
+  return guard(async () => {
+    const db = adminClient();
+    const { data: two } = await db.from("customers").select("id, code, instagram, profile_id").in("id", [keepId, dupId]);
+    const keep = (two || []).find(x => x.id === keepId);
+    const dup = (two || []).find(x => x.id === dupId);
+    if (!keep || !dup) return bad("One of the buyers isn't there any more.");
+    // the lots move between invoices: not in closed books
+    const { data: won } = await db.from("lot_private").select("lot_id, lots!inner(auction_id, auctions!lots_auction_id_fkey(id, number, sale_date))").eq("winner_customer_id", dupId);
+    type A = { id: string; number: number; sale_date: string };
+    const auctions = new Map<string, A>();
+    for (const w of won || []) {
+      const l = (Array.isArray(w.lots) ? w.lots[0] : w.lots) as { auctions: A | A[] | null } | null;
+      const a = l ? (Array.isArray(l.auctions) ? l.auctions[0] : l.auctions) : null;
+      if (a) auctions.set(a.id, a);
+    }
+    const lock = await booksClosedUpTo();
+    const closed = [...auctions.values()].find(a => lock && a.sale_date <= lock);
+    if (closed && lock) return bad(`Auction ${closed.number}: ${closedMessage(lock)}`);
+
+    const { data, error } = await db.rpc("merge_buyers", { p_keep: keepId, p_dup: dupId });
+    if (error) {
+      const m = error.message || "";
+      const why: [string, string][] = [
+        ["dup_has_account", keep.profile_id ? `${dup.code} and ${keep.code} both have website accounts, so they can't be merged.` : `${dup.code} has a website account: open ${dup.code} and merge ${keep.code} into it instead.`],
+        ["dup_has_money", `${dup.code} has payments, deposits or refunds recorded. Move them to ${keep.code} on Payments first (delete and record them again), then merge.`],
+        ["dup_has_card_links", `${dup.code} has card links. Cancel them on Card links first, then merge.`],
+        ["dup_has_private_sales", `${dup.code} has private sales. Merge the other way (open ${dup.code} and merge ${keep.code} into it), or keep them as two buyers.`],
+        ["demo_mismatch", "A demo buyer can't be merged with a real one."],
+        ["same_buyer", "That's the same buyer."],
+        ["merge_buyers", NEEDS_0018]
+      ];
+      return bad(why.find(([k]) => m.includes(k))?.[1] || m);
+    }
+    const r = data as { moved: number; auctions: number[]; dropped: string[] };
+    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram", "code");
+    const notes: string[] = [];
+    for (const a of auctions.values()) notes.push(...(await assignTrays(a.id, customers)));
+    const invs = r.auctions.flatMap(n => [invoiceNo(n, keep.code), invoiceNo(n, dup.code)]);
+    const { data: sent } = invs.length ? await db.from("sent_log").select("ref").in("ref", invs).limit(1) : { data: [] };
+    refresh();
+    return ok([
+      `${dup.code} merged into ${keep.code}${dup.instagram ? `: @${dup.instagram} is now one of ${keep.code}'s handles` : ""}.`,
+      r.moved ? `${r.moved} lot${r.moved === 1 ? "" : "s"} moved to ${keep.code}'s invoice${r.auctions.length === 1 ? "" : "s"} (auction${r.auctions.length === 1 ? "" : "s"} ${r.auctions.join(", ")}).` : "",
+      r.dropped.length ? `${r.dropped.join(", ")} had its own delivery fee, discount or note: ${keep.code}'s invoice kept its own, check it.` : "",
+      sent?.length ? `An invoice for these lots was already sent: send ${keep.code}'s invoice again.` : "",
+      ...notes
+    ].filter(Boolean).join(" "));
+  }, true);
+}
+
 // ───────────────────────────── lots ─────────────────────────────
 
 export type LotChange = { id: string; fields: Record<string, string> };
@@ -136,7 +249,7 @@ export async function saveLots(changes: LotChange[]) {
     if (!Array.isArray(changes) || !changes.length) return ok("Nothing to save.");
     if (changes.length > 400) return bad("Save fewer rows at a time.");
     const db = adminClient();
-    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, demo, profile_id", "code");
+    const customers = await attachAliases(db, await fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, demo, profile_id", "code"));
     const sellers = await fetchAll<{ id: string; code: string; name: string; kind: string; demo: boolean }>(db, "sellers", "id, code, name, kind, demo", "code");
     const notes: string[] = [];
     let saved = 0;
@@ -197,7 +310,7 @@ export async function saveLots(changes: LotChange[]) {
             priv.winner_text = v.slice(0, 80);
             priv.winner_customer_id = c.id;
             // a handle typed at website sign-up (0015) or on the Instagram form (0017), not checked by staff yet
-            if (c.instagram && normIg(v) === normIg(c.instagram)) {
+            if (c.instagram && (normIg(v) === normIg(c.instagram) || (c.aliases || []).includes(normIg(v) || ""))) {
               let where = "";
               if (c.profile_id) {
                 const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
@@ -408,7 +521,7 @@ export async function bringInWebsiteResults(auctionId: string) {
       .not("current_bid", "is", null);
     if (error) return bad(error.message);
     const now = Date.now();
-    const customers = await fetchAll<Customer>(db, "customers", "id, code, instagram, profile_id, email, phone", "code");
+    const customers = await attachAliases(db, await fetchAll<Customer>(db, "customers", "id, code, instagram, profile_id, email, phone", "code"));
     let filled = 0;
     let skipped = 0;
     const added: string[] = [];
@@ -428,7 +541,7 @@ export async function bringInWebsiteResults(auctionId: string) {
         if (!c) {
           const { data: prof } = await db.from("profiles").select("full_name, email, phone, phone_verified_at, country, instagram, lang, address, city").eq("id", p.leader_id).maybeSingle();
           const ig = normIg(prof?.instagram);
-          c = ig ? customers.find(x => normIg(x.instagram) === ig) : undefined;
+          c = ig ? byHandle(customers, ig) : undefined;
           // the same person only if that buyer has no website account yet and the (verified) email matches,
           // or a mobile number staff verified (0015); otherwise the website bidder becomes a buyer of their own, without the handle
           const same = c && !c.profile_id && (
@@ -449,7 +562,7 @@ export async function bringInWebsiteResults(auctionId: string) {
         }
       } else if (p.leader_ig) {
         const ig = normIg(p.leader_ig);
-        c = customers.find(x => normIg(x.instagram) === ig);
+        c = byHandle(customers, ig);
         if (!c && ig) {
           c = await insertCustomer({ instagram: ig });
           customers.push(c);

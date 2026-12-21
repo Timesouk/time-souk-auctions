@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadOffice } from "@/lib/office/load";
-import { aed, amt } from "@/lib/office/engine";
+import { aed, amt, byHandle } from "@/lib/office/engine";
 import { SetupNeeded } from "@/components/office/bits";
 import { NewBuyer } from "@/components/office/NewBuyer";
 import QRCode from "qrcode";
@@ -34,7 +34,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
   const qr = (url: string) => QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } });
   const [qrEn, qrAr] = await Promise.all([qr(joinEn), qr(joinAr)]);
   const list = o.customers
-    .filter(c => !q || `${c.code} ${c.instagram || ""} ${c.full_name} ${c.phone} ${c.email} ${c.area}`.toLowerCase().includes(q))
+    .filter(c => !q || `${c.code} ${c.instagram || ""} ${(c.aliases || []).join(" ")} ${c.full_name} ${c.phone} ${c.email} ${c.area}`.toLowerCase().includes(q))
     .filter(c => (show === "owing" ? c.outstanding > 0.005 : show === "deposit" ? c.depositHeld > 0.005 : show === "flagged" ? c.flag !== "OK" : show === "nophone" ? !c.phone : show === "igform" ? !!form.get(c.id)?.ig_form_at : true))
     .sort((a, b) => b.code.localeCompare(a.code));
   const chips: [string, string, number][] = [
@@ -53,7 +53,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
     .order("created_at", { ascending: false }).limit(1000);
   const byId = new Map((profs || []).map(p => [p.id, p]));
   const toMatch: SignUpRow[] = (profs || []).filter(p => !linked.has(p.id)).map(p => {
-    const c = o.data.customers.find(x => !x.demo && (x.instagram || "").toLowerCase() === p.instagram);
+    const c = byHandle(o.data.customers.filter(x => !x.demo), p.instagram);
     const holder = c?.profile_id ? byId.get(c.profile_id) : undefined;
     return {
       profileId: p.id, created_at: p.created_at, name: p.full_name, email: p.email, phone: p.phone || "", instagram: p.instagram,
@@ -96,7 +96,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
               {list.slice(0, 500).map(c => (
                 <tr key={c.id}>
                   <td className="mono"><Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link>{c.demo ? <small className="sub">demo</small> : null}{c.instagram && ((c.profile_id && unchecked.has(c.profile_id)) || form.get(c.id)?.ig_unchecked) ? <small className="sub">handle not checked</small> : null}</td>
-                  <td>{c.instagram ? `@${c.instagram}` : ""}</td>
+                  <td>{c.instagram ? `@${c.instagram}` : ""}{c.aliases?.length ? <small className="sub">also {c.aliases.map(a => `@${a}`).join(", ")}</small> : null}</td>
                   <td>{c.full_name}</td>
                   <td className="mono nowrap">{c.phone || <span className="warn-ink">missing</span>}</td>
                   <td>{c.country || "UAE"}</td>

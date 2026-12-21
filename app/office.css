@@ -197,3 +197,7 @@ tr.ticked td { background: #eef8f1; }
 @media print { .ivt-panel, .ivt-add, .ivt-todo { display: none !important; } }
 .ivt-form .field > span small { font-weight: 500; }
 .ivt-form .field textarea { min-height: 56px; }
+
+/* a buyer's other Instagram handles */
+.handles { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.handles li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

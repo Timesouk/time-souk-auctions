@@ -10,6 +10,7 @@ import { UAE } from "@/lib/office/types";
 import { ConfirmRun } from "@/components/office/ConfirmRun";
 import { deleteCustomer } from "../../actions";
 import { UncheckedHandle } from "@/components/office/WebBuyers";
+import { BuyerHandles } from "@/components/office/BuyerHandles";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
         <div>
           <h1 className="disp">{c.code} · {c.full_name || (c.instagram ? `@${c.instagram}` : "Buyer")}</h1>
           <p className="fine">
-            {c.instagram ? `@${c.instagram} · ` : ""}{c.phone || "no WhatsApp number"} · {c.country || UAE}
+            {c.instagram ? `@${c.instagram} · ` : ""}{c.aliases?.length ? `also ${c.aliases.map(a => `@${a}`).join(", ")} · ` : ""}{c.phone || "no WhatsApp number"} · {c.country || UAE}
             {c.profile_id ? " · has a website account" : ""}
             {formInfo?.ig_form_at ? ` · registered on the Instagram form ${formInfo.ig_form_at.slice(0, 10)}` : ""}
             {c.flag !== "OK" ? <> · <span className="pill warn">{c.flag}</span></> : null}
@@ -131,6 +132,7 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
               </div>
             ) : <p className="fine">None yet.</p>}
           </section>
+          <BuyerHandles customerId={c.id} code={c.code} main={c.instagram} aliases={c.aliases || []} admin={admin} />
           <section className="panel-card">
             <span className="k">Details</span>
             <CustomerForm

@@ -867,6 +867,13 @@ export function nextItemId(items: Pick<IntakeItem, "item_id">[], receipt: string
 }
 
 /** Finds a buyer from what staff type: an @handle, a buyer code, or a phone number. */
+/** The buyer with this Instagram handle: as their own handle first, else as one of their other handles (0018). */
+export function byHandle<T extends { instagram: string | null; aliases?: string[] }>(customers: T[], handle: string | null | undefined): T | undefined {
+  const h = normHandle(handle);
+  if (!h) return undefined;
+  return customers.find(c => normHandle(c.instagram) === h) || customers.find(c => (c.aliases || []).includes(h));
+}
+
 export function findCustomer(customers: Customer[], typed: string): Customer | undefined {
   const t = String(typed || "").trim();
   if (!t) return undefined;
@@ -875,7 +882,7 @@ export function findCustomer(customers: Customer[], typed: string): Customer | u
   if (byCode) return byCode;
   const h = normHandle(t);
   if (h) {
-    const byIg = customers.find(c => normHandle(c.instagram) === h);
+    const byIg = byHandle(customers, h);
     if (byIg) return byIg;
   }
   const digits = t.replace(/\D/g, "");
