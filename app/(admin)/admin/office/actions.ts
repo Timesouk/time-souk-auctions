@@ -196,12 +196,18 @@ export async function saveLots(changes: LotChange[]) {
             }
             priv.winner_text = v.slice(0, 80);
             priv.winner_customer_id = c.id;
-            // a handle typed at website sign-up and not checked by staff yet (0015)
-            if (c.profile_id && c.instagram && normIg(v) === normIg(c.instagram)) {
-              const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
-              if (pr && !pr.instagram_confirmed) {
-                notes.push(`${c.code} (@${c.instagram}) registered on the website and their handle isn't checked yet: before sending the invoice, make sure it's really them (Buyers › ${c.code} › Instagram checked).`);
+            // a handle typed at website sign-up (0015) or on the Instagram form (0017), not checked by staff yet
+            if (c.instagram && normIg(v) === normIg(c.instagram)) {
+              let where = "";
+              if (c.profile_id) {
+                const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
+                if (pr && !pr.instagram_confirmed) where = "on the website";
               }
+              if (!where) {
+                const { data: f, error: fe } = await db.from("customers").select("ig_unchecked").eq("id", c.id).maybeSingle();
+                if (!fe && f?.ig_unchecked) where = "on the Instagram form";
+              }
+              if (where) notes.push(`${c.code} (@${c.instagram}) registered ${where} and their handle isn't checked yet: before sending the invoice, make sure it's really them (Buyers › ${c.code} › Instagram checked).`);
             }
             break;
           }
@@ -449,10 +455,13 @@ export async function bringInWebsiteResults(auctionId: string) {
           customers.push(c);
           added.push(c.code);
         }
-        // a handle typed at website sign-up and not checked by staff yet (0015)
+        // a handle typed at website sign-up (0015) or on the Instagram form (0017), not checked by staff yet
         if (c?.profile_id) {
           const { data: pr } = await db.from("profiles").select("instagram_confirmed").eq("id", c.profile_id).maybeSingle();
           if (pr && !pr.instagram_confirmed) unchecked.push(`${c.code} (@${c.instagram})`);
+        } else if (c) {
+          const { data: f, error: fe } = await db.from("customers").select("ig_unchecked").eq("id", c.id).maybeSingle();
+          if (!fe && f?.ig_unchecked) unchecked.push(`${c.code} (@${c.instagram})`);
         }
       }
       if (!c) continue;
@@ -469,7 +478,7 @@ export async function bringInWebsiteResults(auctionId: string) {
     const parts = [`${filled} result${filled === 1 ? "" : "s"} brought in.`, ...trays];
     if (skipped) parts.push(`${skipped} already had a result typed (left as typed).`);
     if (added.length) parts.push(`New buyers: ${added.join(", ")}.`);
-    if (unchecked.length) parts.push(`Check before invoicing: ${[...new Set(unchecked)].join(", ")} registered on the website and their handle isn't checked yet (Buyers › the buyer › Instagram checked).`);
+    if (unchecked.length) parts.push(`Check before invoicing: ${[...new Set(unchecked)].join(", ")} registered on the website or the Instagram form and their handle isn't checked yet (Buyers › the buyer › Instagram checked).`);
     if (synced) parts.push(`${synced} website payment${synced === 1 ? "" : "s"} added to Payments.`);
     return ok(parts.join(" "));
   });

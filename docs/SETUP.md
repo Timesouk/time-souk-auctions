@@ -56,9 +56,10 @@ These involve approvals by other companies. Start them now and carry on with the
    Then `supabase/migrations/0014_private_sales.sql` (private sales: invoices for watches sold outside the auctions). Run it **after** 0013.
    Then `supabase/migrations/0015_buyer_accounts.sql` (buyer accounts: required details, passwords, every website account a buyer in the back office, fee-free card deposits from the website). Run it **after** 0014.
    Then `supabase/migrations/0016_private_inventory.sql` (your private, password-locked Inventory: see 13.7). Run it **after** 0015.
+   Then `supabase/migrations/0017_instagram_form.sql` (the Instagram registration link: see 13.8). Run it **after** 0016.
 4. Check **Table Editor**: you should see tables such as `auctions`, `lots`, `bids`, `invoices`, `profiles`.
 
-> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0016 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
+> Run 0001 **only once** per project. If it shows an error, don't run it again on top: copy the error message (not any keys) and send it to whoever maintains the code. 0002 to 0017 are safe to run again. If Supabase shows **Potential issues detected** before running one, that's expected: the "destructive" lines only remove an old rule and add it straight back, and no data is deleted. Press **Run and enable RLS**.
 
 ### 1.3 Copy the API keys into Vercel later
 You'll need these three values in Part 3. Find them in **Project Settings → API Keys** (and **Project Settings → Data API** for the URL):
@@ -395,7 +396,8 @@ Bidders can bid **any amount** above the current bid (the quick buttons and max 
 | Problem | Fix |
 |---|---|
 | Site still shows sample watches | Supabase variables missing, or you didn't redeploy after adding them. |
-| Site shows an error after connecting Supabase | Check all sixteen database files ran, in order: `0001` to `0016` (Part 1.2). |
+| Site shows an error after connecting Supabase | Check all seventeen database files ran, in order: `0001` to `0017` (Part 1.2). |
+| The Instagram registration form says something went wrong | Run `0017_instagram_form.sql` (Part 1.2). |
 | No **Inventory** in the menu | Only its owner sees it. Run `0016_private_inventory.sql`, then `select public.inventory_owner('your sign-in email');` in the SQL Editor (13.7), and reload. |
 | Forgot the inventory password | SQL Editor: `select public.inventory_reset_password();` then open Inventory and choose a new one. Your records stay. |
 | A buyer forgot their password | On **Sign in** they press **Sign in with an email code**, then choose a new password in **My account**. |
@@ -434,7 +436,7 @@ The back office (everything under `/admin`) does everything the Excel file *Time
 
 ### 13.1 Once
 
-1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql`, `0014_private_sales.sql`, `0015_buyer_accounts.sql` and `0016_private_inventory.sql` (Part 1.2) if you haven't.
+1. Run `supabase/migrations/0006_back_office.sql`, `0007_accounting.sql`, `0008_office_extras.sql`, `0009_seller_settlements.sql`, `0010_fee_scales.sql`, `0011_several_admins.sql`, `0012_card_fees.sql`, `0013_intl_delivery.sql`, `0014_private_sales.sql`, `0015_buyer_accounts.sql`, `0016_private_inventory.sql` and `0017_instagram_form.sql` (Part 1.2) if you haven't.
 2. **Back office settings** (admin): check the company and bank details, the co-branded name (**DXB Watch × The Time Souk**), fees, hours to pay, delivery charges (UAE, and the standard international one), the cash on delivery charge, the card fees (UAE buyers, and international buyers), the WhatsApp language, and the text printed on documents. Have a lawyer review the intake declaration and seller declaration.
 3. **Import workbook** (admin): save the workbook in Excel, then choose the `.xlsm` file. The page shows what's in it and what the invoices add up to per auction: compare with the Auctions sheet in Excel, then press **Import into the back office**. Auctions not yet on the website arrive as **Instagram only** (real auctions, not shown on the website). The Ziina key on the workbook's Settings sheet is never read. You can import again later with a newer copy: records are matched and updated, not doubled.
 4. Card links: the back office uses the website's Ziina key (`ZIINA_API_KEY`, Part 5.1). Without it, paste links made in the Ziina app on each invoice's page.
@@ -574,6 +576,16 @@ New names are added as you type them (**People** at the bottom to rename them, o
 **Mistakes.** **Edit** on a watch's line changes it (or **Delete watch**); **Edit sale → Not sold: back in stock** undoes a sale; **Delete** removes a money entry.
 
 **Downloads.** **Download watches** and **Download money history** at the bottom give CSV files that open in Excel.
+
+### 13.8 The Instagram registration link (no account)
+
+For Instagram auctions: a short form with no account, no email and no password. Needs `0017_instagram_form.sql`. Registering on the website itself (**Register to bid**) stays the full account (13.6); the form isn't linked from the website's menus.
+
+- **The link:** **Buyers → Instagram registration link**, in English (`…/en/join`) and Arabic (`…/ar/join`), with **Copy** and **QR code** (**Download QR code** to put it on screen during the live). Links typed in Instagram comments can't be tapped: put it in your bio, on a story with a link sticker, send it by DM, or show the QR code.
+- **What they type:** name, Instagram handle, WhatsApp number, country, city and delivery address, all required, and they tick the bidding terms. They see their buyer code straight away, and can add a deposit (from AED 1,000, no fees, the same deposit policy; paid on Ziina and recorded under their buyer code by itself). No deposit is fine too.
+- **In Buyers:** each one becomes a buyer with a buyer code, marked *handle not checked* (anyone could type someone else's handle). When they win, the results warn you before invoicing: message the handle on Instagram, then press **Instagram checked: it's them** on the buyer's page. **Instagram form** above the list shows everyone who registered this way.
+- **A handle you already have:** with the same WhatsApp number, their details are updated. A buyer you added from a live win with no details yet gets the details from the form (still *handle not checked*). Any other number changes nothing and waits under **Buyers → Instagram form entries to check**: message the handle, then **Same person: update B…** or **Not them: drop it**.
+- **If they later make a full account** on the website with the same handle, it waits under **Website sign-ups to match**: press **Link**.
 
 ## Updating the site later
 

@@ -4,9 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { DepositForm } from "@/components/site/DepositForm";
 import { getMyStatus } from "@/lib/data";
 import { getDict, isLocale } from "@/lib/i18n/dict";
-import { buyerForProfile, DEPOSIT_STEP, MAX_DEPOSIT, MIN_DEPOSIT } from "@/lib/office/buyer";
-import { settleCardLink, type CardLinkRow } from "@/lib/office/cards";
-import { adminClient } from "@/lib/supabase/admin";
+import { buyerForProfile, DEPOSIT_STEP, MAX_DEPOSIT, MIN_DEPOSIT, settleRecentDeposits } from "@/lib/office/buyer";
 import { serverClient } from "@/lib/supabase/server";
 import { ziinaReady } from "@/lib/payments/ziina";
 import { money } from "@/lib/format";
@@ -20,27 +18,6 @@ type P = { params: Promise<{ locale: string }>; searchParams: Promise<{ welcome?
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const { locale } = await params;
   return isLocale(locale) ? { title: getDict(locale).dep.title, robots: { index: false } } : {};
-}
-
-/** Back from Ziina: records any of this buyer's recent deposit links that are now paid. */
-async function settleRecent(customerId: string) {
-  const since = new Date(Date.now() - 6 * 3600e3).toISOString();
-  const { data } = await adminClient()
-    .from("card_links").select("*")
-    .eq("customer_id", customerId).eq("kind", "Deposit").gte("created_at", since)
-    .order("created_at", { ascending: false }).limit(5);
-  // the newest link is the one they just paid; older ones are checked too, in case one was missed
-  let latest = 0;
-  for (const [i, l] of ((data || []) as CardLinkRow[]).entries()) {
-    const row = { ...l, amount: Number(l.amount), fee: Number(l.fee), card_amount: Number(l.card_amount) };
-    try {
-      const st = await settleCardLink(row);
-      if (i === 0 && st === "paid") latest = row.amount;
-    } catch {
-      /* the every-minute job tries again */
-    }
-  }
-  return latest;
 }
 
 export default async function DepositPage({ params, searchParams }: P) {
@@ -82,7 +59,7 @@ export default async function DepositPage({ params, searchParams }: P) {
   }
 
   // back from Ziina (paid=1 only when the payment went through; a cancelled payment comes back without it)
-  const paidNow = sp.card === "1" ? await settleRecent(buyer.id) : 0;
+  const paidNow = sp.card === "1" ? await settleRecentDeposits(buyer.id) : 0;
 
   return (
     <>

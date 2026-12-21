@@ -4,9 +4,11 @@ import { useState } from "react";
 import { getDict } from "@/lib/i18n/dict";
 import { money } from "@/lib/format";
 import { startCardDeposit } from "@/app/(site)/[locale]/account/actions";
+import { startFormDeposit } from "@/app/(site)/[locale]/join/actions";
 import type { Locale } from "@/lib/types";
 
-export function DepositForm({ locale, cardOn, min, step, max }: { locale: Locale; cardOn: boolean; min: number; step: number; max: number }) {
+/** token: an Instagram-form buyer's signed deposit link (no account); note: wording under the pay button. */
+export function DepositForm({ locale, cardOn, min, step, max, token, note }: { locale: Locale; cardOn: boolean; min: number; step: number; max: number; token?: string; note?: string }) {
   const t = getDict(locale);
   const d = t.dep;
   const [amount, setAmount] = useState(min * 5);
@@ -20,7 +22,7 @@ export function DepositForm({ locale, cardOn, min, step, max }: { locale: Locale
     setMsg("");
     if (!agree) return setMsg(d.agreeRequired);
     setBusy(true);
-    const r = await startCardDeposit(locale, String(amount), agree).catch(() => ({ ok: false, message: t.bid.errors.generic, url: "" }));
+    const r = await (token ? startFormDeposit(locale, token, String(amount), agree) : startCardDeposit(locale, String(amount), agree)).catch(() => ({ ok: false, message: t.bid.errors.generic, url: "" }));
     if (r.ok && r.url) {
       window.location.href = r.url;
       return;
@@ -63,7 +65,7 @@ export function DepositForm({ locale, cardOn, min, step, max }: { locale: Locale
       {cardOn ? (
         <div className="stack" style={{ gap: 8 }}>
           <div><button className="btn pri lg" type="button" disabled={busy} onClick={pay}>{d.payCard(money(amount, locale))}</button></div>
-          <p className="fine">{d.cardNote}</p>
+          <p className="fine">{note || d.cardNote}</p>
         </div>
       ) : <p className="alert info">{d.cardOff}</p>}
 

@@ -32,6 +32,10 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
   // a handle typed at website sign-up that nobody has checked yet (0015)
   const { data: web } = c.profile_id && !IS_PREVIEW ? await adminClient().from("profiles").select("instagram, instagram_confirmed").eq("id", c.profile_id).maybeSingle() : { data: null };
   const unchecked = !!(web && !web.instagram_confirmed && c.instagram && web.instagram === c.instagram);
+  // a handle typed on the Instagram registration form (0017; ignored before that script is run)
+  const { data: igf, error: igfErr } = IS_PREVIEW ? { data: null, error: null } : await adminClient().from("customers").select("ig_unchecked, ig_form_at").eq("id", c.id).maybeSingle();
+  const formInfo = igfErr ? null : (igf as { ig_unchecked: boolean; ig_form_at: string | null } | null);
+  const formUnchecked = !unchecked && !!(formInfo?.ig_unchecked && c.instagram);
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="adm-head">
@@ -40,12 +44,14 @@ export default async function OfficeBuyer({ params }: { params: Promise<{ code: 
           <p className="fine">
             {c.instagram ? `@${c.instagram} · ` : ""}{c.phone || "no WhatsApp number"} · {c.country || UAE}
             {c.profile_id ? " · has a website account" : ""}
+            {formInfo?.ig_form_at ? ` · registered on the Instagram form ${formInfo.ig_form_at.slice(0, 10)}` : ""}
             {c.flag !== "OK" ? <> · <span className="pill warn">{c.flag}</span></> : null}
           </p>
         </div>
         <Link className="btn sm" href="/admin/office/buyers">All buyers</Link>
       </div>
       {unchecked ? <UncheckedHandle customerId={c.id} handle={c.instagram!} /> : null}
+      {formUnchecked ? <UncheckedHandle customerId={c.id} handle={c.instagram!} form /> : null}
       <div className="stats">
         <div><span className="k">Lots won</span><b>{c.lotsWon}</b></div>
         <div><span className="k">Bought</span><b>{amt(c.bought)}</b></div>

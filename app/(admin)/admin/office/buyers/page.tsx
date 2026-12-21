@@ -3,9 +3,10 @@ import { loadOffice } from "@/lib/office/load";
 import { aed, amt } from "@/lib/office/engine";
 import { SetupNeeded } from "@/components/office/bits";
 import { NewBuyer } from "@/components/office/NewBuyer";
-import { SignUpsToMatch, type SignUpRow } from "@/components/office/WebBuyers";
+import QRCode from "qrcode";
+import { FormEntries, FormLink, SignUpsToMatch, type FormEntryRow, type SignUpRow } from "@/components/office/WebBuyers";
 import { adminClient } from "@/lib/supabase/admin";
-import { IS_PREVIEW } from "@/lib/env";
+import { IS_PREVIEW, SITE_URL } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +16,33 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
   if (o instanceof Error) return <SetupNeeded error={o.message} />;
   const q = String(sp.q || "").trim().toLowerCase().replace(/^@/, "");
   const show = sp.show || "";
+  // the Instagram registration form (0017); the page still works before that script is run
+  const sb = IS_PREVIEW ? null : adminClient();
+  const formQ = sb ? await sb.from("customers").select("id, ig_unchecked, ig_form_at").or("ig_unchecked.eq.true,ig_form_at.not.is.null") : null;
+  const form = new Map(((formQ && !formQ.error ? formQ.data : []) || []).map(r => [r.id as string, r as { id: string; ig_unchecked: boolean; ig_form_at: string | null }]));
+  const entriesQ = sb ? await sb.from("ig_form_entries").select("*").eq("status", "open").order("created_at").limit(200) : null;
+  const place = (city: string, country: string) => [city, country || "UAE"].filter(Boolean).join(", ");
+  const entries: FormEntryRow[] = ((entriesQ && !entriesQ.error ? entriesQ.data : []) || []).map(e => {
+    const c = o.data.customers.find(x => x.id === e.customer_id);
+    return {
+      id: e.id, created_at: e.created_at, instagram: e.instagram, name: e.full_name, phone: e.phone, place: place(e.city, e.country),
+      match: c ? { code: c.code, name: c.full_name, phone: c.phone, place: place(c.area, c.country) } : null
+    };
+  });
+  const joinEn = `${SITE_URL}/en/join`;
+  const joinAr = `${SITE_URL}/ar/join`;
+  const qr = (url: string) => QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#ffffff" } });
+  const [qrEn, qrAr] = await Promise.all([qr(joinEn), qr(joinAr)]);
   const list = o.customers
     .filter(c => !q || `${c.code} ${c.instagram || ""} ${c.full_name} ${c.phone} ${c.email} ${c.area}`.toLowerCase().includes(q))
-    .filter(c => (show === "owing" ? c.outstanding > 0.005 : show === "deposit" ? c.depositHeld > 0.005 : show === "flagged" ? c.flag !== "OK" : show === "nophone" ? !c.phone : true))
+    .filter(c => (show === "owing" ? c.outstanding > 0.005 : show === "deposit" ? c.depositHeld > 0.005 : show === "flagged" ? c.flag !== "OK" : show === "nophone" ? !c.phone : show === "igform" ? !!form.get(c.id)?.ig_form_at : true))
     .sort((a, b) => b.code.localeCompare(a.code));
   const chips: [string, string, number][] = [
     ["", "Everyone", o.customers.length],
     ["owing", "Owe money", o.customers.filter(c => c.outstanding > 0.005).length],
     ["deposit", "Deposit held", o.customers.filter(c => c.depositHeld > 0.005).length],
     ["nophone", "No WhatsApp number", o.customers.filter(c => !c.phone).length],
+    ["igform", "Instagram form", o.customers.filter(c => !!form.get(c.id)?.ig_form_at).length],
     ["flagged", "Flagged", o.customers.filter(c => c.flag !== "OK").length]
   ];
   // website sign-ups whose Instagram handle is another buyer's, waiting for staff (0015)
@@ -46,6 +65,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
   return (
     <div className="stack" style={{ gap: 16 }}>
       {toMatch.length ? <SignUpsToMatch rows={toMatch} /> : null}
+      {entries.length ? <FormEntries rows={entries} /> : null}
       <div className="adm-head">
         <div>
           <h1 className="disp">Buyers</h1>
@@ -58,6 +78,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
         </form>
       </div>
       <NewBuyer />
+      <FormLink en={joinEn} ar={joinAr} qrEn={qrEn} qrAr={qrAr} />
       <div className="chips">
         {chips.map(([k, label, n]) => (
           <Link key={k} className="chip" href={`/admin/office/buyers${k ? `?show=${k}` : ""}`} aria-pressed={k === show}>{label}<small>{n}</small></Link>
@@ -74,7 +95,7 @@ export default async function OfficeBuyers({ searchParams }: { searchParams: Pro
             <tbody>
               {list.slice(0, 500).map(c => (
                 <tr key={c.id}>
-                  <td className="mono"><Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link>{c.demo ? <small className="sub">demo</small> : null}{c.profile_id && unchecked.has(c.profile_id) && c.instagram ? <small className="sub">handle not checked</small> : null}</td>
+                  <td className="mono"><Link href={`/admin/office/buyers/${c.code}`}>{c.code}</Link>{c.demo ? <small className="sub">demo</small> : null}{c.instagram && ((c.profile_id && unchecked.has(c.profile_id)) || form.get(c.id)?.ig_unchecked) ? <small className="sub">handle not checked</small> : null}</td>
                   <td>{c.instagram ? `@${c.instagram}` : ""}</td>
                   <td>{c.full_name}</td>
                   <td className="mono nowrap">{c.phone || <span className="warn-ink">missing</span>}</td>
