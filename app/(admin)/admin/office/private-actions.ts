@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { adminClient } from "@/lib/supabase/admin";
 import { requireAdmin, requireStaff, type Staff } from "@/lib/staff";
 import { IS_PREVIEW } from "@/lib/env";
-import { compute, r2, type Office } from "@/lib/office/engine";
+import { byHandle, compute, r2, type Office } from "@/lib/office/engine";
 import { fetchAll, loadOfficeData } from "@/lib/office/load";
 import { makeCardLink } from "@/lib/office/cards";
 import { nextPrivateNo } from "@/lib/office/private";
@@ -56,8 +56,7 @@ function buyerOf(o: Office, text: string) {
   const t = str(text, 160);
   const code = /^[A-Z]{1,2}\d{3,}/i.exec(t)?.[0]?.toUpperCase();
   if (code) return o.data.customers.find(c => c.code.toUpperCase() === code);
-  const ig = t.replace(/^@/, "").toLowerCase();
-  return o.data.customers.find(c => (c.instagram || "").toLowerCase() === ig);
+  return byHandle(o.data.customers, t);
 }
 
 // ───────────────────────────── the sale ─────────────────────────────

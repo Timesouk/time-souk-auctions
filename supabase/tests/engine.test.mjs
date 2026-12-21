@@ -997,3 +997,140 @@ test("0016: private inventory can be run again; nobody reads it from a browser; 
   }
   await db.exec("delete from inv_money; delete from inv_items; delete from inv_people; update inv_settings set owner_id = null");
 });
+
+test("0017: the Instagram form puts bidders in Buyers without an account, and never takes over a handle", async () => {
+  const sql = readFileSync(new URL("0017_instagram_form.sql", migrationsDir), "utf8");
+  await db.exec(sql);
+  await db.exec(sql);
+  const reg = async (o = {}) => (await one(
+    "select ig_register($1, $2, $3, $4, $5, $6, $7) r",
+    [o.name ?? "Form Bidder", o.ig ?? "@Form.Bidder", o.phone ?? "+971501112233", o.country ?? "United Arab Emirates", o.city ?? "Dubai", o.address ?? "Villa 9, Street 4, Barsha", o.lang ?? "en"]
+  )).r;
+
+  // every field is required
+  for (const [k, v, err] of [["name", " ", "name_required"], ["ig", "@@", "instagram_required"], ["phone", "", "phone_required"], ["phone", "0501", "bad_phone"],
+    ["country", "", "country_required"], ["city", " ", "city_required"], ["address", "x", "address_required"]]) {
+    await expectError(reg({ [k]: v }), err);
+  }
+
+  // a new handle: a new buyer with the next code, handle not checked, UAE kept blank
+  const r1 = await reg();
+  assert.equal(r1.status, "new");
+  const c1 = await one("select * from customers where id = $1", [r1.id]);
+  assert.deepEqual([c1.code, c1.instagram, c1.phone, c1.area, c1.country, c1.ig_unchecked, c1.email, c1.profile_id], [r1.code, "form.bidder", "+971501112233", "Dubai", "", true, "", null]);
+  assert.ok(c1.ig_form_at);
+
+  // the same handle and number again (typed differently): their details are updated, same buyer
+  await db.query("update customers set phone = '050 111 2233' where id = $1", [r1.id]);
+  const r2 = await reg({ address: "Apartment 12, Marina Tower", city: "Dubai Marina", lang: "ar" });
+  assert.deepEqual([r2.status, r2.code], ["updated", r1.code]);
+  const c2 = await one("select address, area, lang from customers where id = $1", [r1.id]);
+  assert.deepEqual([c2.address, c2.area, c2.lang], ["Apartment 12, Marina Tower", "Dubai Marina", "ar"]);
+
+  // the same handle with another number: nothing changes, staff check it
+  const r3 = await reg({ phone: "+966500000001", name: "Someone Else", address: "Riyadh street 1", country: "Saudi Arabia", city: "Riyadh" });
+  assert.equal(r3.status, "review");
+  assert.equal(r3.code, undefined);
+  assert.equal((await one("select phone from customers where id = $1", [r1.id])).phone, "050 111 2233");
+  const e = await one("select * from ig_form_entries where status = 'open' order by created_at desc limit 1");
+  assert.deepEqual([e.instagram, e.phone, e.customer_id, e.country], ["form.bidder", "+966500000001", r1.id, "Saudi Arabia"]);
+
+  // a buyer staff added from an Instagram win, with no details: filled in, handle not checked
+  const bare = (await one("insert into customers (code, instagram) values ('Q9001', 'live.winner') returning id")).id;
+  const r4 = await reg({ ig: "Live.Winner", phone: "+971509998877" });
+  assert.deepEqual([r4.status, r4.code], ["filled", "Q9001"]);
+  const c4 = await one("select phone, ig_unchecked, full_name from customers where id = $1", [bare]);
+  assert.deepEqual([c4.phone, c4.ig_unchecked, c4.full_name], ["+971509998877", true, "Form Bidder"]);
+
+  // only the website's server can call it or read the entries
+  for (const role of ["anon", "authenticated"]) {
+    await db.exec(`set role ${role}`);
+    try {
+      await expectError(db.query("select ig_register('a b', 'x', '+971500000000', 'Oman', 'Muscat', 'Street 1 house 2', 'en')"), "permission denied");
+      await expectError(db.query("select * from ig_form_entries"), "permission denied");
+    } finally {
+      await db.exec("reset role");
+    }
+  }
+
+  // a flood is stopped
+  await db.query("update customers set ig_form_at = now() where code like 'B%'");
+  await db.query("insert into ig_form_entries (instagram) select 'x' || g from generate_series(1, 60) g");
+  await expectError(reg({ ig: "another.one", phone: "+971501234000" }), "too_many");
+  await db.exec("delete from ig_form_entries; delete from customers where code = 'Q9001' or id = '" + r1.id + "'; update customers set ig_form_at = null, ig_unchecked = false");
+});
+
+test("0018: a buyer's other Instagram handles find the same buyer (form, website sign-up), and can't be another buyer's", async () => {
+  const sql = readFileSync(new URL("0018_buyer_aliases.sql", migrationsDir), "utf8");
+  await db.exec(sql);
+  await db.exec(sql);
+  const main = (await one("insert into customers (code, instagram, full_name, phone, email) values ('Q7001', 'main.handle', 'Alias Owner', '+971507770001', 'owner@test.ae') returning id")).id;
+  const other = (await one("insert into customers (code, instagram) values ('Q7002', 'someone.else') returning id")).id;
+  await db.query("insert into customer_aliases (handle, customer_id) values ('@Second.Handle', $1)", [main]);
+  assert.equal((await one("select handle from customer_aliases where customer_id = $1", [main])).handle, "second.handle");
+  // one owner per handle, and never another buyer's own handle
+  await expectError(db.query("insert into customer_aliases (handle, customer_id) values ('second.handle', $1)", [other]), "duplicate key");
+  await expectError(db.query("insert into customer_aliases (handle, customer_id) values ('someone.else', $1)", [main]), "alias_is_a_buyer");
+  assert.equal((await one("select buyer_for_handle('second.handle') id")).id, main);
+  assert.equal((await one("select buyer_for_handle('main.handle') id")).id, main);
+  assert.equal((await one("select buyer_for_handle('nobody.here') id")).id, null);
+
+  // the Instagram form with the other handle and the same number: the same buyer
+  const r = (await one("select ig_register('Alias Owner', '@second.handle', '+971507770001', 'United Arab Emirates', 'Dubai', 'Villa 3, Street 7, Jumeirah', 'en') r")).r;
+  assert.deepEqual([r.status, r.code], ["updated", "Q7001"]);
+  // …with another number: staff check it, on that buyer
+  const r2 = (await one("select ig_register('Other Person', 'second.handle', '+971509990000', 'United Arab Emirates', 'Dubai', 'Villa 4, Street 8, Jumeirah', 'en') r")).r;
+  assert.equal(r2.status, "review");
+  assert.equal((await one("select customer_id from ig_form_entries where instagram = 'second.handle'")).customer_id, main);
+
+  // a website sign-up with the other handle and the buyer's verified email joins that buyer; its handle doesn't move
+  const u = await makeUser("owner@test.ae");
+  await db.query("update profiles set instagram = 'second.handle' where id = $1", [u.id]);
+  assert.equal((await one("select sync_customer($1) code", [u.id])).code, "Q7001");
+  const c = await one("select profile_id, instagram from customers where id = $1", [main]);
+  assert.deepEqual([c.profile_id, c.instagram], [u.id, "main.handle"]);
+
+  await db.exec(`delete from ig_form_entries; update customers set profile_id = null where id = '${main}'; delete from customers where id in ('${main}', '${other}')`);
+  assert.equal((await one("select count(*)::int n from customer_aliases")).n, 0);
+});
+
+test("0018: merging the same person's two buyers moves the wins and invoice changes, and refuses when money is recorded", async () => {
+  const keep = (await one("insert into customers (code, instagram, full_name, phone) values ('Q8001', 'real.one', 'Same Person', '+971501230000') returning id")).id;
+  const dup = (await one("insert into customers (code, instagram, address, area) values ('Q8002', 'second.acct', 'Villa 5, Street 2', 'Dubai') returning id")).id;
+  await db.query("insert into customer_aliases (handle, customer_id) values ('third.acct', $1)", [dup]);
+  const a = await makeAuction();
+  const no = (await one("select number from auctions where id = $1", [a])).number;
+  const pad = String(no).padStart(3, "0");
+  const l1 = await makeLot(a);
+  const l2 = await makeLot(a);
+  await db.query("update lot_private set winner_customer_id = $1, hammer = 1000 where lot_id = $2", [keep, l1]);
+  await db.query("update lot_private set winner_customer_id = $1, hammer = 2000 where lot_id = $2", [dup, l2]);
+  await db.query("insert into invoice_adjustments (invoice_no, delivery_fee, note) values ($1, 0, 'pickup')", [`TS${pad}-Q8002`]);
+
+  // refused while the duplicate has money recorded, or a website account
+  const pay = (await one("insert into ledger (kind, customer_id, invoice_no, method, amount) values ('Payment', $1, $2, 'Cash', 100) returning id", [dup, `TS${pad}-Q8002`])).id;
+  await expectError(db.query("select merge_buyers($1, $2)", [keep, dup]), "dup_has_money");
+  await db.query("delete from ledger where id = $1", [pay]);
+  await expectError(db.query("select merge_buyers($1, $1)", [keep]), "same_buyer");
+
+  const r = (await one("select merge_buyers($1, $2) r", [keep, dup])).r;
+  assert.deepEqual([r.moved, r.auctions, r.dropped], [1, [no], []]);
+  assert.equal((await one("select winner_customer_id from lot_private where lot_id = $1", [l2])).winner_customer_id, keep);
+  assert.equal((await one("select note from invoice_adjustments where invoice_no = $1", [`TS${pad}-Q8001`])).note, "pickup");
+  assert.equal((await one("select count(*)::int n from customers where id = $1", [dup])).n, 0);
+  const k = await one("select full_name, phone, address, area, notes from customers where id = $1", [keep]);
+  assert.deepEqual([k.full_name, k.phone, k.address, k.area], ["Same Person", "+971501230000", "Villa 5, Street 2", "Dubai"]);
+  assert.match(k.notes, /Merged Q8002 \(@second\.acct\) into this buyer/);
+  const handles = (await db.query("select handle from customer_aliases where customer_id = $1 order by handle", [keep])).rows.map(x => x.handle);
+  assert.deepEqual(handles, ["second.acct", "third.acct"]);
+  assert.equal((await one("select buyer_for_handle('second.acct') id")).id, keep);
+
+  // only the website's server can merge
+  await db.exec("set role authenticated");
+  try {
+    await expectError(db.query("select merge_buyers($1, $2)", [keep, keep]), "permission denied");
+  } finally {
+    await db.exec("reset role");
+  }
+  await db.exec(`update lot_private set winner_customer_id = null where winner_customer_id = '${keep}'; delete from invoice_adjustments where invoice_no like '%-Q8001'; delete from customers where id = '${keep}'`);
+});

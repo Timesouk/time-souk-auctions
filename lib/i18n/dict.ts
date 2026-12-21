@@ -366,6 +366,28 @@ const en = {
     pendingMatch: "We’re checking your Instagram handle against our records. Your purchases appear here once it’s confirmed; message us on WhatsApp to speed it up.",
     security: "Password"
   },
+  ig: {
+    kick: "Instagram auctions",
+    title: "Register to bid on Instagram",
+    lede: "Takes a minute: no account, no email, no password. Then bid in the comments of our Instagram live.",
+    instagramNote: "Bid from this Instagram account: it’s how we know the winning bid is yours.",
+    addressNote: "Where we deliver the watches you win.",
+    countryRequired: "Choose your country.",
+    submit: "Register",
+    doneTitle: "You’re registered",
+    doneBody: (code: string, ig: string) => `Bid in the comments of our Instagram live from @${ig}. Your buyer code ${code} goes on your invoices.`,
+    reviewTitle: "Thanks, we’ve got your details",
+    reviewBody: (ig: string) => `@${ig} is already registered with other contact details, so we’ll message you on Instagram to confirm it’s you before the auction.`,
+    depositTitle: "Add a deposit (optional)",
+    depositLede: "A deposit is held under your buyer code, free of any fees, and goes towards the watches you win.",
+    cardNote: "You pay securely on Ziina’s page (card, Apple Pay or Google Pay). No fees: you pay exactly your deposit, and it’s recorded under your buyer code as soon as it’s paid.",
+    noDeposit: "No deposit for now? You’re all set: see you at the live.",
+    openInstagram: "Open our Instagram",
+    depositPageTitle: "Add a deposit",
+    badLink: "This deposit link isn’t valid. Message us on WhatsApp and we’ll send you a new one.",
+    preview: "Registration isn’t available in preview mode."
+  },
+
   dep: {
     title: "Add a deposit",
     welcomeTitle: "Welcome! Add a deposit?",
@@ -811,6 +833,28 @@ const ar: Dict = {
     pendingMatch: "نتحقق من حسابك على إنستغرام مع سجلاتنا. تظهر مشترياتك هنا بعد التأكيد؛ راسلنا على واتساب لتسريع ذلك.",
     security: "كلمة المرور"
   },
+  ig: {
+    kick: "مزادات إنستغرام",
+    title: "سجّل للمزايدة على إنستغرام",
+    lede: "يستغرق دقيقة واحدة: بدون حساب أو بريد إلكتروني أو كلمة مرور. ثم زايد في تعليقات البث المباشر على إنستغرام.",
+    instagramNote: "زايد من حساب إنستغرام هذا: هكذا نعرف أن المزايدة الفائزة لك.",
+    addressNote: "العنوان الذي نوصل إليه الساعات التي تفوز بها.",
+    countryRequired: "اختر دولتك.",
+    submit: "سجّل",
+    doneTitle: "تم تسجيلك",
+    doneBody: (code: string, ig: string) => `زايد في تعليقات البث المباشر على إنستغرام من حساب @${ig}. يظهر رمز المشتري ${code} على فواتيرك.`,
+    reviewTitle: "شكراً، وصلتنا بياناتك",
+    reviewBody: (ig: string) => `الحساب @${ig} مسجّل لدينا ببيانات تواصل أخرى، لذا سنراسلك على إنستغرام للتأكد أنه حسابك قبل المزاد.`,
+    depositTitle: "أضف تأميناً (اختياري)",
+    depositLede: "يُحفظ التأمين تحت رمز المشتري الخاص بك بدون أي رسوم، ويُخصم من الساعات التي تفوز بها.",
+    cardNote: "تدفع بأمان على صفحة Ziina (بطاقة أو Apple Pay أو Google Pay). بدون رسوم: تدفع مبلغ التأمين فقط، ويُسجَّل تحت رمز المشتري الخاص بك فور الدفع.",
+    noDeposit: "لا تريد إضافة تأمين الآن؟ كل شيء جاهز، نراك في البث المباشر.",
+    openInstagram: "افتح حسابنا على إنستغرام",
+    depositPageTitle: "أضف تأميناً",
+    badLink: "رابط التأمين هذا غير صالح. راسلنا على واتساب وسنرسل لك رابطاً جديداً.",
+    preview: "التسجيل غير متاح في وضع المعاينة."
+  },
+
   dep: {
     title: "أضف تأميناً",
     welcomeTitle: "أهلاً بك! هل تريد إضافة تأمين؟",

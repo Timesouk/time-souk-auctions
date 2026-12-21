@@ -205,6 +205,8 @@ export type Customer = {
   profile_id: string | null;
   /** A demo buyer (training): only wins lots in the demo auction. */
   demo?: boolean;
+  /** Their other Instagram handles (0018): wins under any of them go on this buyer. */
+  aliases?: string[];
 };
 
 export type Seller = {

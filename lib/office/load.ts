@@ -17,6 +17,20 @@ import {
 const PAGE = 1000;
 
 /** Every row of a table (Supabase returns at most 1000 at a time). */
+/** Adds each buyer's other Instagram handles (0018); before that script is run, nobody has any. */
+export async function attachAliases<T extends { id: string; aliases?: string[] }>(db: SupabaseClient, customers: T[]): Promise<T[]> {
+  let rows: { handle: string; customer_id: string }[] = [];
+  try {
+    rows = await fetchAll<{ handle: string; customer_id: string }>(db, "customer_aliases", "handle, customer_id", "handle");
+  } catch (e) {
+    if (!/customer_aliases/.test((e as Error).message || "")) throw e;
+  }
+  const by = new Map<string, string[]>();
+  for (const r of rows) by.set(r.customer_id, [...(by.get(r.customer_id) || []), r.handle]);
+  for (const c of customers) c.aliases = by.get(c.id) || [];
+  return customers;
+}
+
 export async function fetchAll<T>(db: SupabaseClient, table: string, select: string, order: string): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -103,7 +117,7 @@ async function loadLive(): Promise<OfficeData> {
     }),
     fetchAll<Record<string, unknown>>(db, "auctions", "id, number, sale_date, live_starts_at, status, pay_clock, office_notes, lot_target, instagram, demo", "number"),
     fetchAll<LotRow>(db, "lots", LOT_SELECT, "id"),
-    fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, email, address, area, country, delivery, usual_pay, id_checked, flag, notes, lang, profile_id, demo", "code"),
+    fetchAll<Customer>(db, "customers", "id, code, instagram, full_name, phone, email, address, area, country, delivery, usual_pay, id_checked, flag, notes, lang, profile_id, demo", "code").then(cs => attachAliases(db, cs)),
     // fee scales arrive with 0010: until it's run, sellers load without them
     fetchAll<Seller>(db, "sellers", `${SELLER_COLS}, fee_scale`, "code").catch(e => {
       if (!/fee_scale/.test((e as Error).message || "")) throw e;
